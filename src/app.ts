@@ -367,12 +367,13 @@ function authView(mode = authMode) {
   authMode = mode;
   const titles = {signin:'Sign in', signup:'Create account', reset:'Reset password', recovery:'Choose a new password'};
   const showForm = !accountUser || mode === 'recovery';
+  const leavingSignIn = !showForm && document.body.classList.contains('auth-required');
   document.body.classList.toggle('auth-required', showForm);
   $('studio-workspace').hidden = showForm;
   $('auth-gate').hidden = !showForm;
   $('account-close').hidden = showForm;
   const dialog = $('account-dialog');
-  if (showForm && dialog.matches(':modal')) dialog.close();
+  if (leavingSignIn || (showForm && dialog.matches(':modal'))) dialog.close();
   if (showForm && !dialog.open) dialog.show();
   $('auth-form').hidden = !showForm;
   $('cloud-actions').hidden = showForm;
@@ -428,9 +429,7 @@ function ensureCloud() {
         if ((data.session?.user.id ?? null) !== (session?.user.id ?? null)) return;
         if (event === 'PASSWORD_RECOVERY') authMode = 'recovery';
         if (event === 'SIGNED_OUT') authMode = 'signin';
-        const wasGated = document.body.classList.contains('auth-required');
         setAccount(data.session?.user ?? null);
-        if (wasGated && accountUser && authMode !== 'recovery') $('account-dialog').close();
         if (accountUser && authMode !== 'recovery' && ['INITIAL_SESSION','SIGNED_IN'].includes(event)) syncAccount();
       }, 0);
     });
