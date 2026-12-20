@@ -1,5 +1,5 @@
 const detectorUrl: string = 'https://cdn.jsdelivr.net/npm/pitchy@4.1.0/+esm';
-const shifterUrl: string = 'https://cdn.jsdelivr.net/npm/signalsmith-stretch@1.3.2/SignalsmithStretch.mjs';
+const shifterUrl: string = './signalsmith-offline.mjs?v=1.0.7';
 const analysisRate = 12000;
 const frameLength = 512;
 const hop = 240;
@@ -7,10 +7,10 @@ const scales = {major:[0, 2, 4, 5, 7, 9, 11], minor:[0, 2, 3, 5, 7, 8, 10]} as c
 
 type StretchNode = AudioWorkletNode & {
   addBuffers(buffers: Float32Array[]): Promise<number>;
-  schedule(change: {
-    active: boolean; input: number; output: number; outputTime: number;
+  scheduleOffline(changes: {
+    active: boolean; input: number; output: number;
     rate: number; semitones: number; formantCompensation: boolean;
-  }): Promise<unknown>;
+  }[]): Promise<unknown>;
   latency(): Promise<number>;
 };
 type CreateStretch = (context: OfflineAudioContext, options: AudioWorkletNodeOptions) => Promise<StretchNode>;
@@ -89,23 +89,11 @@ export async function tuneSinging(input: AudioBuffer, key: string, strength: num
   await stretch.addBuffers(Array.from({length:channels}, (_, channel) => input.getChannelData(channel)));
   const lead = Math.min(padding, Math.ceil(await stretch.latency() * sampleRate));
   const start = lead / sampleRate;
-  const schedule = (time: number, semitones: number) => {
-    const output = start + time;
-    return stretch.schedule({active:true, input:time, output, outputTime:output, rate:1, semitones, formantCompensation:true});
-  };
-  const first = changes[0];
-  await schedule(0, first?.time === 0 ? first.shift : 0);
-  // The worklet drops pre-scheduled entries when another future change is added.
-  // Apply each change as the offline render reaches its position instead.
-  const updates = changes.filter(change => change.time > 0).map(({time, shift}) =>
-    context.suspend(start + time).then(async () => {
-      try {
-        await schedule(time, shift);
-      } finally {
-        await context.resume();
-      }
-    }));
-  const [rendered] = await Promise.all([context.startRendering(), ...updates]);
+  if (changes[0]?.time !== 0) changes.unshift({time:0, shift:0});
+  await stretch.scheduleOffline(changes.map(({time, shift}) => ({
+    active:true, input:time, output:start + time, rate:1, semitones:shift, formantCompensation:true,
+  })));
+  const rendered = await context.startRendering();
   const output = context.createBuffer(channels, length, sampleRate);
   for (let channel = 0; channel < channels; channel++) {
     output.getChannelData(channel).set(rendered.getChannelData(channel).subarray(lead, lead + length));

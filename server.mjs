@@ -8,6 +8,7 @@ const routes = new Map([
     ['/cloud.js', ['cloud.js', 'text/javascript']],
     ['/voice.js', ['voice.js', 'text/javascript']],
     ['/pitch.js', ['pitch.js', 'text/javascript']],
+    ['/signalsmith-offline.mjs', ['signalsmith-offline.mjs', 'text/javascript']],
 ]);
 const port = Number(process.env['PORT'] ?? 4173);
 createServer(async (req, res) => {
