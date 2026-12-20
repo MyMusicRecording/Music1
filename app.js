@@ -65,8 +65,8 @@ function renderClips() {
         const title = document.createElement('strong');
         title.textContent = clip.name;
         const details = document.createElement('small');
-        const location = clip.synced ? ' Â· Synced' : clip.owner ? ' Â· Sync pending' : ' Â· This device';
-        details.textContent = new Date(clip.created).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) + ' Â· ' + format(clip.duration) + location;
+        const location = clip.synced ? ' · Synced' : clip.owner ? ' · Sync pending' : ' · This device';
+        details.textContent = new Date(clip.created).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) + ' · ' + format(clip.duration) + location;
         button.append(title, details);
         button.onclick = () => { if (!busy && !recorder)
             select(clip); };
@@ -126,7 +126,7 @@ function updateTime() {
 player.ontimeupdate = updateTime;
 player.onloadedmetadata = updateTime;
 player.onplay = player.onpause = player.onended = () => {
-    $('play').textContent = player.paused ? 'â–¶' : 'â…¡';
+    $('play').textContent = player.paused ? 'Play' : 'Pause';
     $('play').setAttribute('aria-label', player.paused ? 'Play clip' : 'Pause clip');
 };
 player.onerror = () => status('This clip could not be played by the browser.');
@@ -172,7 +172,7 @@ async function importFile(file) {
         return;
     busy = true;
     controls();
-    status('Reading audioâ€¦');
+    status('Reading audio…');
     try {
         await addClip(file.name.replace(/\.[^.]+$/, '') || file.name, file);
     }
@@ -272,7 +272,7 @@ $('record').onclick = async () => {
         };
         take.start();
         started = performance.now();
-        $('take-name').textContent = 'Recordingâ€¦';
+        $('take-name').textContent = 'Recording…';
         $('record').setAttribute('aria-pressed', 'true');
         $('record').querySelector('b').textContent = 'Stop recording';
         status('Microphone recording is active.');
@@ -293,7 +293,7 @@ for (const tab of ['enhance', 'music']) {
             $(option + '-tab').setAttribute('aria-pressed', String(option === mode));
             $(option + '-panel').hidden = option !== mode;
         }
-        $('process').textContent = mode === 'enhance' ? 'âœ¦   Enhance clip' : 'âœ¦   Generate music';
+        $('process').textContent = mode === 'enhance' ? '✦   Enhance clip' : '✦   Generate music';
     };
 }
 $('amount').oninput = () => { $('percent').value = $('amount').value + '%'; };
@@ -308,11 +308,11 @@ $('process').onclick = async () => {
     const amount = Number($('amount').value);
     const style = $('style').value;
     const task = mode;
-    status(task === 'enhance' ? 'Enhancing audioâ€¦' : 'Composing musicâ€¦');
+    status(task === 'enhance' ? 'Enhancing audio…' : 'Composing music…');
     try {
         const buffer = await decode(source.blob);
         const output = task === 'enhance' ? await enhance(buffer, amount / 100) : await makeMusic(buffer, style);
-        const suffix = task === 'enhance' ? ' â€” enhanced ' + amount + '%' : ' â€” ' + style + ' arrangement';
+        const suffix = task === 'enhance' ? ' — enhanced ' + amount + '%' : ' — ' + style + ' arrangement';
         await addClip(source.name + suffix, wav(output), output, owner);
     }
     catch {
@@ -426,7 +426,7 @@ function setAccount(user) {
         playbackUrl = undefined;
         selected = undefined;
         peaks = [];
-        $('take-name').textContent = recorder ? 'Recordingâ€¦' : 'No clip selected';
+        $('take-name').textContent = recorder ? 'Recording…' : 'No clip selected';
         updateTime();
     }
     if (!selected && !busy && !recorder) {
@@ -478,7 +478,7 @@ function syncAccount() {
         await localReady;
         let failures = 0;
         let oversized = 0;
-        accountNotice('Syncing clipsâ€¦');
+        accountNotice('Syncing clips…');
         for (const clip of clips.filter(item => item.owner === owner && !item.synced)) {
             if (!active())
                 return;
@@ -567,7 +567,7 @@ $('auth-form').onsubmit = async (event) => {
         return;
     authBusy = true;
     $('auth-submit').disabled = true;
-    accountNotice('Connectingâ€¦');
+    accountNotice('Connecting…');
     const mode = authMode;
     const email = $('auth-email').value.trim();
     const password = $('auth-password').value;
