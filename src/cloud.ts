@@ -64,12 +64,28 @@ export async function uploadClip(client: SupabaseClient, owner: string, clip: Cl
 
 export async function* remoteClips(client: SupabaseClient, owner: string): AsyncGenerator<RemoteClip> {
   const batch = 100;
-  for (let start = 0; ; start += batch) {
-    const rows = check(await client.from('studio_clips').select('id,name,created_at,duration,peaks,mime_type')
-      .eq('owner_id', owner).order('id').range(start, start + batch - 1).returns<RemoteClip[]>());
+  let cursor: string | undefined;
+  for (;;) {
+    const query = client.from('studio_clips').select('id,name,created_at,duration,peaks,mime_type')
+      .eq('owner_id', owner).order('id').limit(batch);
+    const rows = check(await (cursor ? query.gt('id', cursor) : query).returns<RemoteClip[]>());
     yield* rows;
-    if (rows.length < batch) return;
+    cursor = rows.at(-1)?.id;
+    if (rows.length < batch || !cursor) return;
   }
+}
+
+export async function renameCloudClip(client: SupabaseClient, owner: string, id: string, name: string) {
+  const {data, error} = await client.from('studio_clips').update({name})
+    .eq('owner_id', owner).eq('id', id).select('id').maybeSingle();
+  if (error) throw error;
+  if (!data) throw new Error('The clip no longer exists in the account.');
+}
+
+export async function deleteCloudClip(client: SupabaseClient, owner: string, id: string) {
+  const {error} = await client.from('studio_clips').delete().eq('owner_id', owner).eq('id', id);
+  if (error) throw error;
+  check(await client.storage.from(bucket).remove([owner + '/' + id]));
 }
 
 export async function downloadClip(client: SupabaseClient, owner: string, row: RemoteClip): Promise<Clip> {

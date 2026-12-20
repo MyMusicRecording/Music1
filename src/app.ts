@@ -2,7 +2,7 @@ import type {SupabaseClient, User} from '@supabase/supabase-js';
 import type {Clip} from './cloud.js';
 import type {MusicStyle} from './audio.js';
 import {enhance, makeMusic, wav} from './audio.js';
-import {connectCloud, uploadClip, remoteClips, downloadClip, uploadLimit} from './cloud.js';
+import {connectCloud, uploadClip, remoteClips, downloadClip, renameCloudClip, deleteCloudClip, uploadLimit} from './cloud.js';
 
 type StudioElements = {
   'record': HTMLButtonElement; 'import': HTMLButtonElement; 'play': HTMLButtonElement; 'download': HTMLButtonElement; 'process': HTMLButtonElement; 'auth-submit': HTMLButtonElement; 'auth-switch': HTMLButtonElement; 'auth-reset': HTMLButtonElement; 'account': HTMLButtonElement; 'sync-local': HTMLButtonElement; 'sync-now': HTMLButtonElement; 'account-close': HTMLButtonElement; 'reveal-password': HTMLButtonElement; 'sign-out': HTMLButtonElement; 'enhance-tab': HTMLButtonElement; 'music-tab': HTMLButtonElement;
@@ -30,6 +30,7 @@ let started = 0;
 let playbackUrl: string | undefined;
 let accountUser: User | null = null;
 let busy = false;
+let editingClip = false;
 let mode: 'enhance' | 'music' = 'enhance';
 let peaks: number[] = [];
 const db = new Promise<IDBDatabase>((resolve, reject) => {
@@ -74,9 +75,11 @@ function renderClips() {
     return;
   }
   $('clips').replaceChildren(...visible.map(clip => {
+    const row = document.createElement('div');
+    row.className = 'clip';
+    row.setAttribute('aria-current', String(clip === selected));
     const button = document.createElement('button');
-    button.className = 'clip';
-    button.setAttribute('aria-current', String(clip === selected));
+    button.className = 'clip-select';
     const title = document.createElement('strong');
     title.textContent = clip.name;
     const details = document.createElement('small');
@@ -84,8 +87,81 @@ function renderClips() {
     details.textContent = new Date(clip.created).toLocaleString([], {dateStyle:'medium', timeStyle:'short'}) + ' · ' + format(clip.duration) + location;
     button.append(title, details);
     button.onclick = () => { if (!busy && !recorder) select(clip); };
-    return button;
+    const actions = document.createElement('div');
+    actions.className = 'clip-actions';
+    const rename = clipAction('Rename', 'Rename ' + clip.name, () => editClip(clip, 'rename'));
+    const download = clipAction('WAV', 'Download WAV for ' + clip.name, () => exportClip(clip));
+    const remove = clipAction('×', 'Delete ' + clip.name, () => editClip(clip, 'delete'));
+    remove.classList.add('clip-delete');
+    actions.append(rename, download, remove);
+    row.append(button, actions);
+    return row;
   }));
+}
+function clipAction(label: string, description: string, action: () => void) {
+  const button = document.createElement('button');
+  button.className = 'outline';
+  button.textContent = label;
+  button.title = description;
+  button.setAttribute('aria-label', description);
+  button.onclick = action;
+  return button;
+}
+function clearSelection() {
+  if (!selected) return;
+  player.pause();
+  player.removeAttribute('src');
+  player.load();
+  if (playbackUrl) URL.revokeObjectURL(playbackUrl);
+  playbackUrl = undefined;
+  selected = undefined;
+  peaks = [];
+  $('take-name').textContent = recorder ? 'Recording…' : 'No clip selected';
+  updateTime();
+}
+async function editClip(clip: Clip, action: 'rename' | 'delete') {
+  if (busy || recorder) return;
+  const deleting = action === 'delete';
+  const name = deleting ? '' : Array.from(window.prompt('Rename clip', clip.name)?.trim() ?? '').slice(0, 1000).join('');
+  if (!deleting && (!name || name === clip.name)) return;
+  if (deleting && !window.confirm('Delete “' + clip.name + '”?' + (clip.owner ? ' This removes the clip from your account and synced devices.' : ' This removes the clip from this device.'))) return;
+  const owner = clip.owner;
+  editingClip = busy = true;
+  controls();
+  try {
+    await syncing;
+    if (!clips.includes(clip) || (owner && owner !== accountUser?.id)) return;
+    if (owner && (clip.synced || (deleting && clip.blob.size <= uploadLimit))) {
+      const client = await ensureCloud();
+      if (accountUser?.id !== owner) return;
+      if (deleting) await deleteCloudClip(client, owner, clip.id);
+      else await renameCloudClip(client, owner, clip.id, name);
+    }
+    if (deleting) {
+      await storage(store => store.delete(clip.id), true);
+      clips.splice(clips.indexOf(clip), 1);
+      if (selected === clip) clearSelection();
+      status('Clip deleted.');
+    } else {
+      await storage(store => store.put({...clip, name}), true);
+      clip.name = name;
+      if (selected === clip) $('take-name').textContent = name;
+      status('Clip renamed.');
+    }
+  } catch {
+    status(deleting ? 'Delete did not complete. Check the connection and account delete setup, then try again.' : 'The clip could not be renamed. Try syncing your account and repeat the rename.');
+  } finally {
+    editingClip = busy = false;
+    if (!selected && !recorder) setAccount(accountUser);
+    else {
+      controls();
+      renderClips();
+    }
+    if (syncAgain) {
+      syncAgain = false;
+      syncAccount();
+    }
+  }
 }
 function select(clip: Clip) {
   player.pause();
@@ -146,9 +222,8 @@ $('play').onclick = async () => {
 $('seek').oninput = () => {
   if (selected && player.readyState) player.currentTime = Number($('seek').value) / 1000 * selected.duration;
 };
-$('download').onclick = async () => {
-  const clip = selected;
-  if (!clip) return;
+async function exportClip(clip: Clip) {
+  if (busy || recorder) return;
   busy = true;
   controls();
   try {
@@ -165,7 +240,8 @@ $('download').onclick = async () => {
     busy = false;
     controls();
   }
-};
+}
+$('download').onclick = () => { if (selected) exportClip(selected); };
 async function importFile(file?: File) {
   if (!file || busy || recorder) return;
   busy = true;
@@ -404,17 +480,7 @@ function authView(mode = authMode) {
 
 function setAccount(user: User | null) {
   accountUser = user;
-  if (selected?.owner && selected.owner !== user?.id) {
-    player.pause();
-    player.removeAttribute('src');
-    player.load();
-    if (playbackUrl) URL.revokeObjectURL(playbackUrl);
-    playbackUrl = undefined;
-    selected = undefined;
-    peaks = [];
-    $('take-name').textContent = recorder ? 'Recording…' : 'No clip selected';
-    updateTime();
-  }
+  if (selected?.owner && selected.owner !== user?.id) clearSelection();
   if (!selected && !busy && !recorder) {
     const first = clips.find(clip => !clip.owner || clip.owner === user?.id);
     if (first) select(first);
@@ -449,7 +515,7 @@ function ensureCloud() {
 
 function syncAccount() {
   if (!cloud || !accountUser || authMode === 'recovery') return;
-  if (syncing) {
+  if (syncing || editingClip) {
     syncAgain = true;
     return syncing;
   }
@@ -475,21 +541,37 @@ function syncAccount() {
         failures++;
       }
     }
-    const known = new Set(clips.map(clip => clip.id));
+    const known = new Map(clips.filter(clip => clip.owner === owner).map(clip => [clip.id, clip]));
+    const remote = new Set<string>();
     for await (const row of remoteClips(client, owner)) {
       if (!active()) return;
-      if (known.has(row.id)) continue;
+      remote.add(row.id);
       try {
+        const cached = known.get(row.id);
+        if (cached) {
+          if (cached.synced && cached.name !== row.name) {
+            await storage(store => store.put({...cached, name:row.name}), true);
+            cached.name = row.name;
+            if (selected === cached) $('take-name').textContent = row.name;
+          }
+          continue;
+        }
         const clip = await downloadClip(client, owner, row);
         if (!active()) return;
         await storage(store => store.add(clip), true);
         clips.push(clip);
-        known.add(clip.id);
       } catch {
         failures++;
       }
     }
     if (!active()) return;
+    for (const clip of known.values()) {
+      if (!active()) return;
+      if (!clip.synced || remote.has(clip.id)) continue;
+      await storage(store => store.delete(clip.id), true);
+      clips.splice(clips.indexOf(clip), 1);
+      if (selected === clip) clearSelection();
+    }
     clips.sort((a, b) => b.created - a.created);
     setAccount(accountUser);
     if (failures) accountNotice('Some clips could not sync. They will retry the next time you sync.');
