@@ -1,0 +1,609 @@
+import type {SupabaseClient, User} from '@supabase/supabase-js';
+import type {Clip} from './cloud.js';
+import type {MusicStyle} from './audio.js';
+import {enhance, makeMusic, wav} from './audio.js';
+import {connectCloud, uploadClip, remoteClips, downloadClip, uploadLimit} from './cloud.js';
+
+type StudioElements = {
+  'record': HTMLButtonElement; 'import': HTMLButtonElement; 'play': HTMLButtonElement; 'download': HTMLButtonElement; 'process': HTMLButtonElement; 'auth-submit': HTMLButtonElement; 'auth-switch': HTMLButtonElement; 'auth-reset': HTMLButtonElement; 'account': HTMLButtonElement; 'sync-local': HTMLButtonElement; 'sync-now': HTMLButtonElement; 'account-close': HTMLButtonElement; 'reveal-password': HTMLButtonElement; 'sign-out': HTMLButtonElement; 'enhance-tab': HTMLButtonElement; 'music-tab': HTMLButtonElement;
+  'seek': HTMLInputElement; 'file': HTMLInputElement; 'amount': HTMLInputElement; 'auth-email': HTMLInputElement; 'auth-password': HTMLInputElement;
+  'percent': HTMLOutputElement;
+  'style': HTMLSelectElement;
+  'wave': HTMLCanvasElement;
+  'auth-form': HTMLFormElement;
+  'account-dialog': HTMLDialogElement;
+};
+function $<Id extends string>(id: Id): Id extends keyof StudioElements ? StudioElements[Id] : HTMLElement {
+  const element = document.getElementById(id);
+  if (!element) throw new Error('Missing studio element: ' + id);
+  return element as Id extends keyof StudioElements ? StudioElements[Id] : HTMLElement;
+}
+
+const player = new Audio();
+const clips: Clip[] = [];
+let selected: Clip | undefined;
+let audioContext: AudioContext | undefined;
+let recorder: MediaRecorder | null;
+let liveStream: MediaStream | null;
+let analyzer: AnalyserNode | null;
+let started = 0;
+let playbackUrl: string | undefined;
+let accountUser: User | null = null;
+let busy = false;
+let mode: 'enhance' | 'music' = 'enhance';
+let peaks: number[] = [];
+const db = new Promise<IDBDatabase>((resolve, reject) => {
+  const request = indexedDB.open('sound-notes', 1);
+  request.onupgradeneeded = () => request.result.createObjectStore('clips', {keyPath:'id'});
+  request.onsuccess = () => resolve(request.result);
+  request.onerror = () => reject(request.error);
+});
+db.catch(() => {});
+
+async function storage<Result>(action: (store: IDBObjectStore) => IDBRequest<Result>, write = false): Promise<Result> {
+  const database = await db;
+  return new Promise((resolve, reject) => {
+    const transaction = database.transaction('clips', write ? 'readwrite' : 'readonly');
+    const request = action(transaction.objectStore('clips'));
+    transaction.oncomplete = () => resolve(request.result);
+    transaction.onabort = () => reject(transaction.error);
+  });
+}
+
+const format = (seconds?: number) => {
+  const whole = Math.max(0, Math.floor(seconds || 0));
+  return [Math.floor(whole / 60), whole % 60].map(value => String(value).padStart(2, '0')).join(':');
+};
+const status = (message: string) => { $('status').textContent = message; };
+function controls() {
+  $('record').disabled = busy;
+  $('import').disabled = busy || !!recorder;
+  $('play').disabled = !selected || busy || !!recorder;
+  $('seek').disabled = $('play').disabled;
+  $('download').disabled = $('play').disabled;
+  $('process').disabled = $('play').disabled;
+}
+function renderClips() {
+  const visible = clips.filter(clip => !clip.owner || clip.owner === accountUser?.id);
+  $('count').textContent = visible.length + (visible.length === 1 ? ' clip' : ' clips');
+  if (!visible.length) {
+    const empty = document.createElement('p');
+    empty.className = 'empty';
+    empty.textContent = 'Record or import audio to start your session.';
+    $('clips').replaceChildren(empty);
+    return;
+  }
+  $('clips').replaceChildren(...visible.map(clip => {
+    const button = document.createElement('button');
+    button.className = 'clip';
+    button.setAttribute('aria-current', String(clip === selected));
+    const title = document.createElement('strong');
+    title.textContent = clip.name;
+    const details = document.createElement('small');
+    const location = clip.synced ? ' Â· Synced' : clip.owner ? ' Â· Sync pending' : ' Â· This device';
+    details.textContent = new Date(clip.created).toLocaleString([], {dateStyle:'medium', timeStyle:'short'}) + ' Â· ' + format(clip.duration) + location;
+    button.append(title, details);
+    button.onclick = () => { if (!busy && !recorder) select(clip); };
+    return button;
+  }));
+}
+function select(clip: Clip) {
+  player.pause();
+  if (playbackUrl) URL.revokeObjectURL(playbackUrl);
+  playbackUrl = URL.createObjectURL(clip.blob);
+  player.src = playbackUrl;
+  selected = clip;
+  peaks = clip.peaks;
+  $('take-name').textContent = clip.name;
+  updateTime();
+  renderClips();
+  controls();
+}
+async function decode(blob: Blob) {
+  audioContext ??= new AudioContext();
+  return audioContext.decodeAudioData(await blob.arrayBuffer());
+}
+function waveform(buffer: AudioBuffer) {
+  const result = [];
+  const samples = buffer.getChannelData(0);
+  for (let bar = 0; bar < 180; bar++) {
+    const start = Math.floor(bar * samples.length / 180);
+    const end = Math.ceil((bar + 1) * samples.length / 180);
+    let peak = 0;
+    for (let i = start; i < end; i += Math.max(1, Math.floor((end - start) / 200))) peak = Math.max(peak, Math.abs(samples[i]));
+    result.push(peak);
+  }
+  return result;
+}
+async function addClip(name: string, blob: Blob, buffer?: AudioBuffer, owner: string | null | undefined = accountUser?.id) {
+  buffer ??= await decode(blob);
+  const clip: Clip = {id:crypto.randomUUID(), name, blob, created:Date.now(), duration:buffer.duration, peaks:waveform(buffer), owner};
+  clips.unshift(clip);
+  if (!owner || owner === accountUser?.id) select(clip);
+  try {
+    await storage(store => store.put(clip), true);
+    status('Saved to the session log.');
+    if (owner && owner === accountUser?.id) syncAccount();
+  } catch {
+    status('Browser storage is unavailable. Download this clip before closing the studio.');
+  }
+}
+function updateTime() {
+  $('clock').textContent = format(player.currentTime) + ' / ' + format(selected?.duration);
+  $('seek').value = String(selected?.duration ? player.currentTime / selected.duration * 1000 : 0);
+}
+player.ontimeupdate = updateTime;
+player.onloadedmetadata = updateTime;
+player.onplay = player.onpause = player.onended = () => {
+  $('play').textContent = player.paused ? 'â–¶' : 'â…¡';
+  $('play').setAttribute('aria-label', player.paused ? 'Play clip' : 'Pause clip');
+};
+player.onerror = () => status('This clip could not be played by the browser.');
+$('play').onclick = async () => {
+  if (!player.paused) return player.pause();
+  try { await player.play(); } catch { status('Playback could not start.'); }
+};
+$('seek').oninput = () => {
+  if (selected && player.readyState) player.currentTime = Number($('seek').value) / 1000 * selected.duration;
+};
+$('download').onclick = async () => {
+  const clip = selected;
+  if (!clip) return;
+  busy = true;
+  controls();
+  try {
+    const blob = clip.blob.type === 'audio/wav' ? clip.blob : wav(await decode(clip.blob));
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = clip.name.replace(/[<>:"/\\|?*]/g, '_') + '.wav';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 30000);
+  } catch {
+    status('WAV export failed.');
+  } finally {
+    busy = false;
+    controls();
+  }
+};
+async function importFile(file?: File) {
+  if (!file || busy || recorder) return;
+  busy = true;
+  controls();
+  status('Reading audioâ€¦');
+  try {
+    await addClip(file.name.replace(/\.[^.]+$/, '') || file.name, file);
+  } catch {
+    status('This audio file could not be decoded. Try a WAV or MP3 file.');
+  } finally {
+    busy = false;
+    controls();
+  }
+}
+$('import').onclick = () => $('file').click();
+$('file').onchange = () => {
+  importFile($('file').files?.[0]);
+  $('file').value = '';
+};
+const drop = $('drop');
+drop.ondragover = event => {
+  event.preventDefault();
+  drop.classList.toggle('drag', !busy && !recorder);
+};
+drop.ondragleave = () => drop.classList.remove('drag');
+drop.ondrop = event => {
+  event.preventDefault();
+  drop.classList.remove('drag');
+  importFile(event.dataTransfer?.files[0]);
+};
+let analysisSource: MediaStreamAudioSourceNode | null;
+function cleanupRecording() {
+  liveStream?.getTracks().forEach(track => track.stop());
+  analysisSource?.disconnect();
+  liveStream = null;
+  analyzer = null;
+  analysisSource = null;
+  recorder = null;
+  $('record').setAttribute('aria-pressed', 'false');
+  $('record').querySelector('b')!.textContent = 'Start recording';
+  $('take-name').textContent = selected?.name ?? 'No clip selected';
+  updateTime();
+  controls();
+}
+$('record').onclick = async () => {
+  if (recorder?.state === 'recording') {
+    busy = true;
+    controls();
+    recorder.stop();
+    return;
+  }
+  busy = true;
+  controls();
+  player.pause();
+  try {
+    liveStream = await navigator.mediaDevices.getUserMedia({audio:true});
+    audioContext ??= new AudioContext();
+    await audioContext.resume();
+    analyzer = audioContext.createAnalyser();
+    analyzer.fftSize = 512;
+    analysisSource = audioContext.createMediaStreamSource(liveStream);
+    analysisSource.connect(analyzer);
+    const chunks: Blob[] = [];
+    const owner = accountUser?.id ?? null;
+    const take = new MediaRecorder(liveStream);
+    recorder = take;
+    let failed = false;
+    take.ondataavailable = event => { if (event.data.size) chunks.push(event.data); };
+    take.onerror = () => {
+      failed = true;
+      cleanupRecording();
+      busy = false;
+      controls();
+      status('Recording failed. Check that your microphone is available.');
+    };
+    take.onstop = async () => {
+      if (failed) return;
+      busy = true;
+      cleanupRecording();
+      try {
+        const time = new Date().toLocaleTimeString([], {hour:'2-digit', minute:'2-digit', second:'2-digit'});
+        await addClip('Recording ' + time, new Blob(chunks, {type:take.mimeType}), undefined, owner);
+      } catch {
+        status('The recording contained no readable audio.');
+      } finally {
+        busy = false;
+        controls();
+      }
+    };
+    take.start();
+    started = performance.now();
+    $('take-name').textContent = 'Recordingâ€¦';
+    $('record').setAttribute('aria-pressed', 'true');
+    $('record').querySelector('b')!.textContent = 'Stop recording';
+    status('Microphone recording is active.');
+  } catch (error) {
+    cleanupRecording();
+    status(error instanceof DOMException && error.name === 'NotAllowedError' ? 'Allow microphone access in your browser to record.' : 'No usable microphone was available.');
+  } finally {
+    busy = false;
+    controls();
+  }
+};
+for (const tab of ['enhance', 'music'] as const) {
+  $(tab + '-tab').onclick = () => {
+    mode = tab;
+    for (const option of ['enhance', 'music'] as const) {
+      $(option + '-tab').setAttribute('aria-pressed', String(option === mode));
+      $(option + '-panel').hidden = option !== mode;
+    }
+    $('process').textContent = mode === 'enhance' ? 'âœ¦   Enhance clip' : 'âœ¦   Generate music';
+  };
+}
+$('amount').oninput = () => { $('percent').value = $('amount').value + '%'; };
+$('process').onclick = async () => {
+  const source = selected;
+  if (!source) return;
+  busy = true;
+  player.pause();
+  controls();
+  const owner = accountUser?.id ?? null;
+  const amount = Number($('amount').value);
+  const style = $('style').value as MusicStyle;
+  const task = mode;
+  status(task === 'enhance' ? 'Enhancing audioâ€¦' : 'Composing musicâ€¦');
+  try {
+    const buffer = await decode(source.blob);
+    const output = task === 'enhance' ? await enhance(buffer, amount / 100) : await makeMusic(buffer, style);
+    const suffix = task === 'enhance' ? ' â€” enhanced ' + amount + '%' : ' â€” ' + style + ' arrangement';
+    await addClip(source.name + suffix, wav(output), output, owner);
+  } catch {
+    status('Processing failed. Try a shorter WAV or MP3 clip.');
+  } finally {
+    busy = false;
+    controls();
+  }
+};
+
+const canvas = $('wave');
+const drawingContext = canvas.getContext('2d');
+if (!drawingContext) throw new Error('Could not initialize the audio waveform.');
+const context = drawingContext;
+const liveSamples = new Uint8Array(512);
+function draw() {
+  const {width, height} = canvas.getBoundingClientRect();
+  const ratio = devicePixelRatio || 1;
+  if (canvas.width !== Math.round(width * ratio) || canvas.height !== Math.round(height * ratio)) {
+    canvas.width = Math.round(width * ratio);
+    canvas.height = Math.round(height * ratio);
+  }
+  context.setTransform(ratio, 0, 0, ratio, 0, 0);
+  context.clearRect(0, 0, width, height);
+  const center = height / 2;
+  context.strokeStyle = '#2b5360';
+  context.beginPath();
+  for (let line = 0; line <= 8; line++) {
+    context.moveTo(line * width / 8, 8);
+    context.lineTo(line * width / 8, height - 8);
+  }
+  context.moveTo(0, center);
+  context.lineTo(width, center);
+  context.stroke();
+  if (analyzer) {
+    analyzer.getByteTimeDomainData(liveSamples);
+    $('clock').textContent = format((performance.now() - started) / 1000);
+  }
+  const count = Math.max(1, Math.floor(width / 5));
+  for (let i = 0; i < count; i++) {
+    const index = i / count;
+    const amplitude = analyzer ? Math.abs(liveSamples[Math.floor(index * liveSamples.length)] - 128) / 45
+      : selected ? peaks[Math.floor(index * peaks.length)] : 0;
+    const bar = Math.max(2, Math.min(height * .88, amplitude * height * .85));
+    const played = selected && player.currentTime > index * selected.duration;
+    context.fillStyle = analyzer || played ? '#a6eaf0' : selected ? '#5baab8' : '#426e7b';
+    context.fillRect(2 + index * width, center - bar / 2, 2, bar);
+  }
+  requestAnimationFrame(draw);
+}
+draw();
+controls();
+const localReady = storage(store => store.getAll()).then(saved => {
+  clips.push(...saved.sort((a, b) => b.created - a.created));
+  const first = clips.find(clip => !clip.owner);
+  if (first && !selected && !recorder && !busy) select(first);
+  else renderClips();
+}).catch(() => status('Browser storage is unavailable. Download any clips you want to keep.'));
+
+
+type AuthMode = 'signin' | 'signup' | 'reset' | 'recovery';
+let cloud: SupabaseClient | undefined;
+let cloudOpening: Promise<SupabaseClient> | undefined;
+let syncing: Promise<void> | undefined;
+let syncAgain = false, authBusy = false;
+let authMode: AuthMode = 'signin';
+const accountNotice = (message: string) => { $('account-status').textContent = message; };
+const redirectTo = new URL('./', location.href).href;
+
+function authView(mode = authMode) {
+  authMode = mode;
+  const titles = {signin:'Sign in', signup:'Create account', reset:'Reset password', recovery:'Choose a new password'};
+  const showForm = !accountUser || mode === 'recovery';
+  document.body.classList.toggle('auth-required', showForm);
+  $('studio-workspace').hidden = showForm;
+  $('auth-gate').hidden = !showForm;
+  $('account-close').hidden = showForm;
+  const dialog = $('account-dialog');
+  if (showForm && dialog.matches(':modal')) dialog.close();
+  if (showForm && !dialog.open) dialog.show();
+  $('auth-form').hidden = !showForm;
+  $('cloud-actions').hidden = showForm;
+  $('account-title').textContent = showForm ? titles[mode] : 'Your account';
+  $('auth-submit').textContent = mode === 'reset' ? 'Email reset link' : mode === 'recovery' ? 'Save password' : titles[mode];
+  $('email-field').hidden = mode === 'recovery';
+  $('auth-email').required = mode !== 'recovery';
+  $('password-field').hidden = mode === 'reset';
+  const password = $('auth-password');
+  password.required = mode !== 'reset';
+  password.disabled = mode === 'reset';
+  password.minLength = mode === 'signin' ? 1 : 8;
+  password.autocomplete = mode === 'signin' ? 'current-password' : 'new-password';
+  $('auth-switch').hidden = mode === 'recovery';
+  $('auth-switch').textContent = mode === 'signin' ? 'Create account' : 'Back to sign in';
+  $('auth-reset').hidden = mode !== 'signin';
+  $('account-email').textContent = accountUser?.email ?? '';
+  $('account').textContent = accountUser ? 'Account' : 'Sign in';
+  $('cloud-label').lastChild!.textContent = accountUser ? ' Cloud account' : ' Local studio';
+  $('sync-local').disabled = !clips.some(clip => !clip.owner) || !!syncing;
+}
+
+function setAccount(user: User | null) {
+  accountUser = user;
+  if (selected?.owner && selected.owner !== user?.id) {
+    player.pause();
+    player.removeAttribute('src');
+    player.load();
+    if (playbackUrl) URL.revokeObjectURL(playbackUrl);
+    playbackUrl = undefined;
+    selected = undefined;
+    peaks = [];
+    $('take-name').textContent = recorder ? 'Recordingâ€¦' : 'No clip selected';
+    updateTime();
+  }
+  if (!selected && !busy && !recorder) {
+    const first = clips.find(clip => !clip.owner || clip.owner === user?.id);
+    if (first) select(first);
+  }
+  controls();
+  renderClips();
+  authView();
+}
+
+function ensureCloud() {
+  cloudOpening ??= connectCloud().then(client => {
+    cloud = client;
+    cloud.auth.onAuthStateChange((event, session) => {
+      setTimeout(async () => {
+        await localReady;
+        // Ignore a delayed event when another tab has since changed the session.
+        const {data} = await client.auth.getSession();
+        if ((data.session?.user.id ?? null) !== (session?.user.id ?? null)) return;
+        if (event === 'PASSWORD_RECOVERY') authMode = 'recovery';
+        if (event === 'SIGNED_OUT') authMode = 'signin';
+        const wasGated = document.body.classList.contains('auth-required');
+        setAccount(data.session?.user ?? null);
+        if (wasGated && accountUser && authMode !== 'recovery') $('account-dialog').close();
+        if (accountUser && authMode !== 'recovery' && ['INITIAL_SESSION','SIGNED_IN'].includes(event)) syncAccount();
+      }, 0);
+    });
+    return client;
+  }).catch(error => {
+    cloudOpening = undefined;
+    throw error;
+  });
+  return cloudOpening;
+}
+
+function syncAccount() {
+  if (!cloud || !accountUser || authMode === 'recovery') return;
+  if (syncing) {
+    syncAgain = true;
+    return syncing;
+  }
+  const client = cloud;
+  const owner = accountUser.id;
+  const active = () => accountUser?.id === owner;
+  syncing = (async () => {
+    await localReady;
+    let failures = 0;
+    let oversized = 0;
+    accountNotice('Syncing clipsâ€¦');
+    for (const clip of clips.filter(item => item.owner === owner && !item.synced)) {
+      if (!active()) return;
+      if (clip.blob.size > uploadLimit) {
+        oversized++;
+        continue;
+      }
+      try {
+        await uploadClip(client, owner, clip);
+        await storage(store => store.put({...clip, synced:true}), true);
+        clip.synced = true;
+      } catch {
+        failures++;
+      }
+    }
+    const known = new Set(clips.map(clip => clip.id));
+    for await (const row of remoteClips(client, owner)) {
+      if (!active()) return;
+      if (known.has(row.id)) continue;
+      try {
+        const clip = await downloadClip(client, owner, row);
+        if (!active()) return;
+        await storage(store => store.add(clip), true);
+        clips.push(clip);
+        known.add(clip.id);
+      } catch {
+        failures++;
+      }
+    }
+    if (!active()) return;
+    clips.sort((a, b) => b.created - a.created);
+    setAccount(accountUser);
+    if (failures) accountNotice('Some clips could not sync. They will retry the next time you sync.');
+    else if (oversized) accountNotice('Sync complete. Clips over 50 MB remain on this device.');
+    else accountNotice('Clips are up to date.');
+  })().catch(() => {
+    if (active()) accountNotice('Sync is unavailable. Check your connection and the Supabase setup, then try Sync now.');
+  }).finally(() => {
+    syncing = undefined;
+    $('sync-now').disabled = false;
+    authView();
+    renderClips();
+    if (syncAgain) {
+      syncAgain = false;
+      syncAccount();
+    }
+  });
+  $('sync-now').disabled = true;
+  $('sync-local').disabled = true;
+  return syncing;
+}
+
+$('account').onclick = () => {
+  authView();
+  if (accountUser && !$('account-dialog').open) $('account-dialog').showModal();
+};
+$('account-close').onclick = () => $('account-dialog').close();
+$('auth-switch').onclick = () => {
+  accountNotice('');
+  authView(authMode === 'signin' ? 'signup' : 'signin');
+};
+$('auth-reset').onclick = () => {
+  accountNotice('');
+  authView('reset');
+};
+$('reveal-password').onclick = () => {
+  const password = $('auth-password');
+  const reveal = password.type === 'password';
+  password.type = reveal ? 'text' : 'password';
+  $('reveal-password').textContent = reveal ? 'Hide' : 'Show';
+  $('reveal-password').setAttribute('aria-pressed', String(reveal));
+};
+$('auth-form').onsubmit = async event => {
+  event.preventDefault();
+  if (authBusy) return;
+  authBusy = true;
+  $('auth-submit').disabled = true;
+  accountNotice('Connectingâ€¦');
+  const mode = authMode;
+  const email = $('auth-email').value.trim();
+  const password = $('auth-password').value;
+  try {
+    const {auth} = await ensureCloud();
+    let result;
+    if (mode === 'signin') result = await auth.signInWithPassword({email, password});
+    else if (mode === 'signup') result = await auth.signUp({email, password, options:{emailRedirectTo:redirectTo}});
+    else if (mode === 'reset') result = await auth.resetPasswordForEmail(email, {redirectTo});
+    else result = await auth.updateUser({password});
+    if (result.error) throw result.error;
+    $('auth-password').value = '';
+    authView('signin');
+    if (mode === 'reset') accountNotice('If the account exists, check your email for a reset link.');
+    else if (mode === 'signup' && !('session' in result.data && result.data.session)) accountNotice('Check your email to confirm your account, then sign in.');
+    else if (mode === 'recovery') {
+      accountNotice('Password updated.');
+      $('account-dialog').close();
+      status('Password updated.');
+      syncAccount();
+    } else if ('session' in result.data && result.data.session) {
+      const session = result.data.session as {user: User};
+      setAccount(session.user);
+      $('account-dialog').close();
+    }
+  } catch (error) {
+    accountNotice(error instanceof Error ? error.message : 'Could not connect to Supabase.');
+  } finally {
+    authBusy = false;
+    $('auth-submit').disabled = false;
+  }
+};
+$('sign-out').onclick = async () => {
+  if (!cloud) return;
+  $('sign-out').disabled = true;
+  try {
+    const {error} = await cloud.auth.signOut({scope:'local'});
+    if (error) throw error;
+    setAccount(null);
+    accountNotice('Signed out on this browser.');
+  } catch (error) {
+    accountNotice(error instanceof Error ? error.message : 'Could not sign out.');
+  } finally {
+    $('sign-out').disabled = false;
+  }
+};
+$('sync-now').onclick = syncAccount;
+$('sync-local').onclick = async () => {
+  const owner = accountUser?.id;
+  if (!owner || syncing) return;
+  $('sync-local').disabled = true;
+  try {
+    for (const clip of clips.filter(item => !item.owner && item.blob.size <= uploadLimit)) {
+      if (accountUser?.id !== owner) return;
+      await storage(store => store.put({...clip, owner}), true);
+      clip.owner = owner;
+    }
+    renderClips();
+    if (accountUser?.id === owner) syncAccount();
+  } catch {
+    accountNotice('Some local clips could not be added to your account.');
+    renderClips();
+    authView();
+  }
+};
+window.addEventListener('online', syncAccount);
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) syncAccount();
+});
+setInterval(() => {
+  if (!document.hidden && !syncing) syncAccount();
+}, 60000);
+authView();
+ensureCloud().catch(() => {});

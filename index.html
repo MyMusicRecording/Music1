@@ -3,17 +3,17 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#f7f7f2">
+  <meta name="theme-color" content="#0c2a33">
   <title>Sound Notes Studio</title>
   <link rel="stylesheet" href="./style.css">
   <script type="module" src="./app.js"></script>
 </head>
-<body>
+<body class="auth-required">
   <header class="top"><div class="wrap nav">
     <a href="./" class="brand"><span class="brand-icon" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span> Sound Notes</a>
     <div class="nav-actions"><span id="cloud-label" class="local"><span aria-hidden="true"></span> Local studio</span><button class="outline" id="account">Sign in</button></div>
   </div></header>
-  <main class="wrap">
+  <main class="wrap" id="studio-workspace" hidden>
     <header class="intro"><p class="eyebrow">THE RECORDING WORKSPACE</p><h1>Sound Notes Studio</h1><p>Record an idea, bring a clip into focus, or turn it into music.</p></header>
     <div class="grid">
       <section class="card studio" aria-labelledby="studio-title">
@@ -47,7 +47,12 @@
     </section>
     <p id="status" role="status" aria-live="polite"></p>
   </main>
-    <dialog id="account-dialog" aria-labelledby="account-title">
+    <section class="wrap auth-gate" id="auth-gate" aria-labelledby="auth-gate-title">
+    <p class="eyebrow">YOUR RECORDING WORKSPACE</p>
+    <h1 id="auth-gate-title">Sound Notes Studio</h1>
+    <p>Sign in to record, improve, and turn your clips into music. Your studio follows you between computers.</p>
+  </section>
+  <dialog id="account-dialog" aria-labelledby="account-title">
     <div class="card-head"><div><p class="eyebrow">SOUND NOTES</p><h2 id="account-title">Sign in</h2><p>Keep your clips available on your computers.</p></div><button type="button" class="outline" id="account-close" aria-label="Close account dialog">×</button></div>
     <form id="auth-form">
       <label id="email-field">Email <input id="auth-email" name="email" type="email" autocomplete="username" required maxlength="254"></label>
@@ -62,7 +67,7 @@
     </div>
     <p id="account-status" role="status"></p>
   </dialog>
-  <footer class="wrap">Sound Notes Studio <span>Local audio with optional private sync.</span></footer>
+  <footer class="wrap">Sound Notes Studio <span>Private clip sync</span></footer>
 </body>
 </html>
 
