@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f7f7f2">
+  <title>Sound Notes Studio</title>
+  <link rel="stylesheet" href="./style.css">
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+  <header class="top"><div class="wrap nav">
+    <a href="./" class="brand"><span class="brand-icon" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span> Sound Notes</a>
+    <div class="nav-actions"><span id="cloud-label" class="local"><span aria-hidden="true"></span> Local studio</span><button class="outline" id="account">Sign in</button></div>
+  </div></header>
+  <main class="wrap">
+    <header class="intro"><p class="eyebrow">THE RECORDING WORKSPACE</p><h1>Sound Notes Studio</h1><p>Record an idea, bring a clip into focus, or turn it into music.</p></header>
+    <div class="grid">
+      <section class="card studio" aria-labelledby="studio-title">
+        <div class="card-head"><div><h2 id="studio-title">Recording desk</h2><p>Capture a take or open an audio file.</p></div><button id="import" class="outline">↑ &nbsp; Import audio</button><input id="file" type="file" accept="audio/*,.wav,.mp3,.m4a,.ogg,.flac,.webm" hidden></div>
+        <div class="wave-panel" id="drop">
+          <div class="wave-meta"><span id="take-name">No clip selected</span><span id="clock">00:00 / 00:00</span></div>
+          <canvas id="wave" aria-label="Audio waveform" role="img"></canvas>
+          <input id="seek" type="range" min="0" max="1000" value="0" aria-label="Playback position" disabled>
+        </div>
+        <div class="transport"><button id="play" class="outline play" aria-label="Play clip" disabled>▶</button><button id="record" class="record"><span aria-hidden="true"></span><b>Start recording</b></button><button id="download" class="outline save" disabled>↓ &nbsp; WAV</button></div>
+      </section>
+      <section class="card tools" aria-labelledby="tools-title">
+        <div class="card-head"><div><h2 id="tools-title">Audio workshop</h2><p>Make a new version of your clip.</p></div><span class="spark" aria-hidden="true">✦</span></div>
+        <div class="tabs" role="group" aria-label="Processing mode"><button id="enhance-tab" aria-pressed="true">Enhance</button><button id="music-tab" aria-pressed="false">Make music</button></div>
+        <div id="enhance-panel">
+          <label for="amount">Enhancement strength <output id="percent" for="amount">60%</output></label>
+          <input id="amount" type="range" min="0" max="100" value="60">
+          <p class="hint">Adaptive noise reduction and leveling. Blend the result with your original.</p>
+        </div>
+        <div id="music-panel" hidden>
+          <label for="style">Arrangement style</label>
+          <select id="style"><option value="ambient">Ambient</option><option value="lofi">Lo-fi</option><option value="cinematic">Cinematic</option></select>
+          <p class="hint">Generate a new instrumental arrangement inspired by your clip’s pitch and rhythm.</p>
+        </div>
+        <button id="process" class="primary" disabled>✦ &nbsp; Enhance clip</button>
+      </section>
+    </div>
+    <section class="library" aria-labelledby="library-title">
+      <div class="history-head"><div><h2 id="library-title">Session log</h2><p>Original takes and processed versions, newest first.</p></div><span id="count">0 clips</span></div>
+      <div id="clips"><p class="empty">Record or import audio to start your session.</p></div>
+    </section>
+    <p id="status" role="status" aria-live="polite"></p>
+  </main>
+    <dialog id="account-dialog" aria-labelledby="account-title">
+    <div class="card-head"><div><p class="eyebrow">SOUND NOTES</p><h2 id="account-title">Sign in</h2><p>Keep your clips available on your computers.</p></div><button type="button" class="outline" id="account-close" aria-label="Close account dialog">×</button></div>
+    <form id="auth-form">
+      <label id="email-field">Email <input id="auth-email" name="email" type="email" autocomplete="username" required maxlength="254"></label>
+      <label id="password-field">Password <span class="password-control"><input id="auth-password" name="password" type="password" autocomplete="current-password" required maxlength="72"><button type="button" class="outline" id="reveal-password" aria-pressed="false">Show</button></span></label>
+      <button class="primary" id="auth-submit">Sign in</button>
+      <div class="auth-links"><button type="button" id="auth-switch">Create account</button><button type="button" id="auth-reset">Forgot password?</button></div>
+    </form>
+    <div id="cloud-actions" hidden>
+      <p id="account-email"></p>
+      <div class="auth-links"><button type="button" class="outline" id="sync-now">Sync now</button><button type="button" class="outline" id="sign-out">Sign out</button></div>
+      <button type="button" class="outline" id="sync-local">Add this device’s local clips to my account</button>
+    </div>
+    <p id="account-status" role="status"></p>
+  </dialog>
+  <footer class="wrap">Sound Notes Studio <span>Local audio with optional private sync.</span></footer>
+</body>
+</html>
+
