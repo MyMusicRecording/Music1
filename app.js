@@ -98,12 +98,12 @@ function waveform(buffer) {
         const end = Math.ceil((bar + 1) * samples.length / 180);
         let peak = 0;
         for (let i = start; i < end; i += Math.max(1, Math.floor((end - start) / 200)))
-            peak = Math.max(peak, Math.abs(samples[i]));
+            peak = Math.max(peak, Math.abs(samples[i] ?? 0));
         result.push(peak);
     }
     return result;
 }
-async function addClip(name, blob, buffer, owner = accountUser?.id) {
+async function addClip(name, blob, buffer, owner = accountUser?.id ?? null) {
     buffer ??= await decode(blob);
     const clip = { id: crypto.randomUUID(), name, blob, created: Date.now(), duration: buffer.duration, peaks: waveform(buffer), owner };
     clips.unshift(clip);
@@ -348,8 +348,8 @@ function draw() {
     const count = Math.max(1, Math.floor(width / 5));
     for (let i = 0; i < count; i++) {
         const index = i / count;
-        const amplitude = analyzer ? Math.abs(liveSamples[Math.floor(index * liveSamples.length)] - 128) / 45
-            : selected ? peaks[Math.floor(index * peaks.length)] : 0;
+        const amplitude = analyzer ? Math.abs((liveSamples[Math.floor(index * liveSamples.length)] ?? 128) - 128) / 45
+            : (peaks[Math.floor(index * peaks.length)] ?? 0);
         const bar = Math.max(2, Math.min(height * .88, amplitude * height * .85));
         const played = selected && player.currentTime > index * selected.duration;
         context.fillStyle = analyzer || played ? '#a6eaf0' : selected ? '#5baab8' : '#426e7b';

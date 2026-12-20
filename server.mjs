@@ -7,11 +7,13 @@ const routes = new Map([
     ['/audio.js', ['audio.js', 'text/javascript']],
     ['/cloud.js', ['cloud.js', 'text/javascript']],
 ]);
-const port = Number(process.env.PORT ?? 4173);
+const port = Number(process.env['PORT'] ?? 4173);
 createServer(async (req, res) => {
-    const route = routes.get((req.url ?? '').split('?')[0]);
-    if (!route)
-        return res.writeHead(404).end();
+    const route = routes.get((req.url ?? '').split('?')[0] ?? '');
+    if (!route) {
+        res.writeHead(404).end();
+        return;
+    }
     try {
         const contents = await readFile(new URL(route[0], import.meta.url));
         res.writeHead(200, { 'Content-Type': route[1] + '; charset=utf-8' }).end(contents);
