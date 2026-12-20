@@ -8,7 +8,7 @@ type StudioElements = {
   'record': HTMLButtonElement; 'import': HTMLButtonElement; 'play': HTMLButtonElement; 'download': HTMLButtonElement; 'process': HTMLButtonElement; 'auth-submit': HTMLButtonElement; 'auth-switch': HTMLButtonElement; 'auth-reset': HTMLButtonElement; 'account': HTMLButtonElement; 'sync-local': HTMLButtonElement; 'sync-now': HTMLButtonElement; 'account-close': HTMLButtonElement; 'reveal-password': HTMLButtonElement; 'sign-out': HTMLButtonElement; 'enhance-tab': HTMLButtonElement; 'music-tab': HTMLButtonElement;
   'seek': HTMLInputElement; 'file': HTMLInputElement; 'amount': HTMLInputElement; 'auth-email': HTMLInputElement; 'auth-password': HTMLInputElement;
   'percent': HTMLOutputElement;
-  'style': HTMLSelectElement;
+  'style': HTMLSelectElement; 'voice-strength': HTMLSelectElement; 'pitch-key': HTMLSelectElement; 'pitch-strength': HTMLSelectElement;
   'wave': HTMLCanvasElement;
   'auth-form': HTMLFormElement;
   'account-dialog': HTMLDialogElement;
@@ -31,7 +31,13 @@ let playbackUrl: string | undefined;
 let accountUser: User | null = null;
 let busy = false;
 let editingClip = false;
-let mode: 'enhance' | 'music' = 'enhance';
+const processing = {
+  enhance: {button:'Enhance clip', status:'Enhancing audio…'},
+  voice: {button:'Clean up voice', status:'Loading AI voice cleanup…'},
+  pitch: {button:'Tune singing', status:'Loading singing pitch tools…'},
+  music: {button:'Generate music', status:'Composing music…'},
+} as const;
+let mode: keyof typeof processing = 'enhance';
 let peaks: number[] = [];
 const db = new Promise<IDBDatabase>((resolve, reject) => {
   const request = indexedDB.open('sound-notes', 1);
@@ -351,35 +357,79 @@ $('record').onclick = async () => {
     controls();
   }
 };
-for (const tab of ['enhance', 'music'] as const) {
+const noteNames = ['C', 'C♯/D♭', 'D', 'D♯/E♭', 'E', 'F', 'F♯/G♭', 'G', 'G♯/A♭', 'A', 'A♯/B♭', 'B'];
+for (const scale of ['major', 'minor']) {
+  const group = document.createElement('optgroup');
+  group.label = scale === 'major' ? 'Major keys' : 'Minor keys';
+  noteNames.forEach((name, index) => group.append(new Option(name + ' ' + scale, index + '-' + scale)));
+  $('pitch-key').append(group);
+}
+const processingTabs = ['enhance', 'voice', 'pitch', 'music'] as const;
+for (const tab of processingTabs) {
   $(tab + '-tab').onclick = () => {
     mode = tab;
-    for (const option of ['enhance', 'music'] as const) {
+    for (const option of processingTabs) {
       $(option + '-tab').setAttribute('aria-pressed', String(option === mode));
       $(option + '-panel').hidden = option !== mode;
     }
-    $('process').textContent = mode === 'enhance' ? '✦   Enhance clip' : '✦   Generate music';
+    $('process').textContent = '✦   ' + processing[mode].button;
   };
 }
 $('amount').oninput = () => { $('percent').value = $('amount').value + '%'; };
 $('process').onclick = async () => {
   const source = selected;
-  if (!source) return;
+  if (!source || busy || recorder) return;
   busy = true;
   player.pause();
   controls();
   const owner = accountUser?.id ?? null;
   const amount = Number($('amount').value);
   const style = $('style').value as MusicStyle;
+  const strong = $('voice-strength').value === 'strong';
+  const pitchKey = $('pitch-key').value;
+  const firm = $('pitch-strength').value === 'firm';
   const task = mode;
-  status(task === 'enhance' ? 'Enhancing audio…' : 'Composing music…');
+  status(processing[task].status);
   try {
     const buffer = await decode(source.blob);
-    const output = task === 'enhance' ? await enhance(buffer, amount / 100) : await makeMusic(buffer, style);
-    const suffix = task === 'enhance' ? ' — enhanced ' + amount + '%' : ' — ' + style + ' arrangement';
+    let output: AudioBuffer;
+    let suffix: string;
+    switch (task) {
+      case 'enhance':
+        output = await enhance(buffer, amount / 100);
+        suffix = ' — enhanced ' + amount + '%';
+        break;
+      case 'voice': {
+        const {cleanVoice} = await import('./voice.js');
+        output = await cleanVoice(buffer, strong ? 1 : 0.75, percent => status('Cleaning up voice… ' + percent + '%'));
+        suffix = ' — AI voice cleanup (' + (strong ? 'Strong' : 'Balanced') + ')';
+        break;
+      }
+      case 'pitch': {
+        const {tuneSinging} = await import('./pitch.js');
+        const tuned = await tuneSinging(buffer, pitchKey, firm ? 1 : 0.6, percent => {
+          status('Analyzing singing pitch… ' + percent + '%');
+        });
+        if (!tuned) {
+          status('No clear notes were detected. Try a clip with one singer and little background music.');
+          return;
+        }
+        output = tuned;
+        suffix = ' — singing pitch (' + (firm ? 'Firm' : 'Natural') + ')';
+        break;
+      }
+      case 'music':
+        output = await makeMusic(buffer, style);
+        suffix = ' — ' + style + ' arrangement';
+        break;
+    }
     await addClip(source.name + suffix, wav(output), output, owner);
   } catch {
-    status('Processing failed. Try a shorter WAV or MP3 clip.');
+    status(task === 'voice'
+      ? 'AI voice cleanup failed. Check your connection for the model download, or try a shorter clip.'
+      : task === 'pitch'
+        ? 'Singing pitch correction failed. Check your connection, or try a shorter clip in a current browser.'
+        : 'Processing failed. Try a shorter WAV or MP3 clip.');
   } finally {
     busy = false;
     controls();

@@ -7,6 +7,8 @@ const routes = new Map<string, [file: string, mime: string]>([
   ['/app.js', ['app.js', 'text/javascript']],
   ['/audio.js', ['audio.js', 'text/javascript']],
   ['/cloud.js', ['cloud.js', 'text/javascript']],
+  ['/voice.js', ['voice.js', 'text/javascript']],
+  ['/pitch.js', ['pitch.js', 'text/javascript']],
 ]);
 const port = Number(process.env['PORT'] ?? 4173);
 createServer(async (req, res) => {
