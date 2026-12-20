@@ -73,6 +73,7 @@ export async function tuneSinging(input, key, strength, progress) {
         return null;
     if (!changes.length)
         return input;
+    progress(100);
     const { numberOfChannels: channels, sampleRate, length } = input;
     const padding = Math.ceil(sampleRate * 0.3);
     const context = new OfflineAudioContext(channels, length + padding, sampleRate);

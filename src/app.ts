@@ -62,6 +62,7 @@ const format = (seconds?: number) => {
   return [Math.floor(whole / 60), whole % 60].map(value => String(value).padStart(2, '0')).join(':');
 };
 const status = (message: string) => { $('status').textContent = message; };
+const processStatus = (message: string) => { $('process-status').textContent = message; };
 function controls() {
   $('record').disabled = busy;
   $('import').disabled = busy || !!recorder;
@@ -197,17 +198,17 @@ function waveform(buffer: AudioBuffer) {
   }
   return result;
 }
-async function addClip(name: string, blob: Blob, buffer?: AudioBuffer, owner: string | null = accountUser?.id ?? null) {
+async function addClip(name: string, blob: Blob, buffer?: AudioBuffer, owner: string | null = accountUser?.id ?? null, report = status) {
   buffer ??= await decode(blob);
   const clip: Clip = {id:crypto.randomUUID(), name, blob, created:Date.now(), duration:buffer.duration, peaks:waveform(buffer), owner};
   clips.unshift(clip);
   if (!owner || owner === accountUser?.id) select(clip);
   try {
     await storage(store => store.put(clip), true);
-    status('Saved to the session log.');
+    report('Saved to the session log.');
     if (owner && owner === accountUser?.id) syncAccount();
   } catch {
-    status('Browser storage is unavailable. Download this clip before closing the studio.');
+    report('Browser storage is unavailable. Download this clip before closing the studio.');
   }
 }
 function updateTime() {
@@ -389,7 +390,7 @@ $('process').onclick = async () => {
   const pitchKey = $('pitch-key').value;
   const firm = $('pitch-strength').value === 'firm';
   const task = mode;
-  status(processing[task].status);
+  processStatus(processing[task].status);
   try {
     const buffer = await decode(source.blob);
     let output: AudioBuffer;
@@ -401,17 +402,21 @@ $('process').onclick = async () => {
         break;
       case 'voice': {
         const {cleanVoice} = await import('./voice.js');
-        output = await cleanVoice(buffer, strong ? 1 : 0.75, percent => status('Reducing noise… ' + percent + '%'));
+        output = await cleanVoice(buffer, strong ? 0.75 : 0.5, percent => processStatus('Reducing noise… ' + percent + '%'));
         suffix = ' — noise reduction (' + (strong ? 'Strong' : 'Balanced') + ')';
         break;
       }
       case 'pitch': {
         const {tuneSinging} = await import('./pitch.js');
         const tuned = await tuneSinging(buffer, pitchKey, firm ? 1 : 0.6, percent => {
-          status('Analyzing singing pitch… ' + percent + '%');
+          processStatus(percent === 100 ? 'Applying pitch correction…' : 'Analyzing singing pitch… ' + percent + '%');
         });
         if (!tuned) {
-          status('No clear notes were detected. Try a clip with one singer and little background music.');
+          processStatus('No clear notes were detected. Try a clip with one singer and little background music.');
+          return;
+        }
+        if (tuned === buffer) {
+          processStatus('The detected notes are already close to the selected key. No new clip was created.');
           return;
         }
         output = tuned;
@@ -423,9 +428,9 @@ $('process').onclick = async () => {
         suffix = ' — ' + style + ' arrangement';
         break;
     }
-    await addClip(source.name + suffix, wav(output), output, owner);
+    await addClip(source.name + suffix, wav(output), output, owner, processStatus);
   } catch {
-    status(task === 'voice'
+    processStatus(task === 'voice'
       ? 'Noise reduction failed. Check your connection for the model download, or try a shorter clip.'
       : task === 'pitch'
         ? 'Singing pitch correction failed. Check your connection, or try a shorter clip in a current browser.'
