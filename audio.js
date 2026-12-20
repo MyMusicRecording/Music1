@@ -1,10 +1,17 @@
-export function wav(buffer) {
+export function wav(buffer, summary) {
     const channels = buffer.numberOfChannels;
     const data = new ArrayBuffer(44 + buffer.length * channels * 2);
+    const note = summary ? new TextEncoder().encode(summary) : undefined;
+    const metadata = note ? new Uint8Array(8 + note.length + note.length % 2) : undefined;
+    if (metadata && note) {
+        metadata.set([115, 110, 111, 116]); // RIFF application chunk, "snot".
+        new DataView(metadata.buffer).setUint32(4, note.length, true);
+        metadata.set(note, 8);
+    }
     const view = new DataView(data);
     const write = (offset, value) => [...value].forEach((char, i) => view.setUint8(offset + i, char.charCodeAt(0)));
     write(0, 'RIFF');
-    view.setUint32(4, data.byteLength - 8, true);
+    view.setUint32(4, data.byteLength + (metadata?.length ?? 0) - 8, true);
     write(8, 'WAVEfmt ');
     view.setUint32(16, 16, true);
     view.setUint16(20, 1, true);
@@ -24,7 +31,23 @@ export function wav(buffer) {
             offset += 2;
         }
     }
-    return new Blob([data], { type: 'audio/wav' });
+    return new Blob(metadata ? [data, metadata] : [data], { type: 'audio/wav' });
+}
+export async function wavSummary(blob) {
+    if (blob.size < 52)
+        return;
+    const header = new DataView(await blob.slice(0, 44).arrayBuffer());
+    if (header.getUint32(0) !== 0x52494646 || header.getUint32(8) !== 0x57415645 ||
+        header.getUint32(36) !== 0x64617461)
+        return;
+    const offset = 44 + header.getUint32(40, true);
+    if (offset + 8 > blob.size)
+        return;
+    const chunk = new DataView(await blob.slice(offset, offset + 8).arrayBuffer());
+    const size = chunk.getUint32(4, true);
+    if (chunk.getUint32(0) !== 0x736e6f74 || size > 4096 || offset + 8 + size > blob.size)
+        return;
+    return new TextDecoder().decode(await blob.slice(offset + 8, offset + 8 + size).arrayBuffer());
 }
 export async function enhance(input, amount) {
     const channels = input.numberOfChannels;

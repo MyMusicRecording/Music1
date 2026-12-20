@@ -1,4 +1,4 @@
-import { enhance, makeMusic, wav } from './audio.js';
+import { enhance, makeMusic, wav, wavSummary } from './audio.js';
 import { connectCloud, uploadClip, remoteClips, downloadClip, renameCloudClip, deleteCloudClip, uploadLimit } from './cloud.js';
 function $(id) {
     const element = document.getElementById(id);
@@ -88,6 +88,21 @@ function renderClips() {
         remove.classList.add('clip-delete');
         actions.append(rename, download, remove);
         row.append(button, actions);
+        if (clip.summary) {
+            const note = document.createElement('p');
+            note.id = 'clip-note-' + clip.id;
+            note.className = 'clip-note';
+            note.textContent = clip.summary;
+            button.setAttribute('aria-describedby', note.id);
+            const changes = clipAction('Changes', 'Show or hide changes for ' + clip.name, () => {
+                const expanded = row.classList.toggle('clip-note-open');
+                changes.setAttribute('aria-expanded', String(expanded));
+            });
+            changes.setAttribute('aria-expanded', 'false');
+            changes.setAttribute('aria-controls', note.id);
+            actions.prepend(changes);
+            row.append(note);
+        }
         return row;
     }));
 }
@@ -201,9 +216,9 @@ function waveform(buffer) {
     }
     return result;
 }
-async function addClip(name, blob, buffer, owner = accountUser?.id ?? null, report = status) {
+async function addClip(name, blob, buffer, owner = accountUser?.id ?? null, report = status, summary) {
     buffer ??= await decode(blob);
-    const clip = { id: crypto.randomUUID(), name, blob, created: Date.now(), duration: buffer.duration, peaks: waveform(buffer), owner };
+    const clip = { id: crypto.randomUUID(), name, blob, created: Date.now(), duration: buffer.duration, peaks: waveform(buffer), owner, ...(summary ? { summary } : {}) };
     clips.unshift(clip);
     if (!owner || owner === accountUser?.id)
         select(clip);
@@ -273,7 +288,7 @@ async function importFile(file) {
     controls();
     status('Reading audio…');
     try {
-        await addClip(file.name.replace(/\.[^.]+$/, '') || file.name, file);
+        await addClip(file.name.replace(/\.[^.]+$/, '') || file.name, file, undefined, undefined, status, await wavSummary(file));
     }
     catch {
         status('This audio file could not be decoded. Try a WAV or MP3 file.');
@@ -416,6 +431,7 @@ $('process').onclick = async () => {
     const style = $('style').value;
     const strong = $('voice-strength').value === 'strong';
     const pitchKey = $('pitch-key').value;
+    const keyLabel = $('pitch-key').selectedOptions[0]?.textContent ?? 'Any key';
     const firm = $('pitch-strength').value === 'firm';
     const task = mode;
     processStatus(processing[task].status);
@@ -423,15 +439,18 @@ $('process').onclick = async () => {
         const buffer = await decode(source.blob);
         let output;
         let suffix;
+        let summary;
         switch (task) {
             case 'enhance':
                 output = await enhance(buffer, amount / 100);
                 suffix = ' — enhanced ' + amount + '%';
+                summary = 'Basic Audio Workshop · Enhanced at ' + amount + '%.\nReduced low rumble, quiet background noise, and uneven volume. The strength controls how much of the enhanced sound is blended in.';
                 break;
             case 'voice': {
                 const { cleanVoice } = await import('./voice.js');
                 output = await cleanVoice(buffer, strong ? 0.75 : 0.5, percent => processStatus('Reducing noise… ' + percent + '%'));
                 suffix = ' — noise reduction (' + (strong ? 'Strong' : 'Balanced') + ')';
+                summary = 'Noise Reduction · ' + (strong ? 'Strong' : 'Balanced') + '\nReduced background noise in speech and blended ' + (strong ? '75% cleaned audio with 25% original.' : '50% cleaned audio with 50% original.');
                 break;
             }
             case 'pitch': {
@@ -443,20 +462,33 @@ $('process').onclick = async () => {
                     processStatus('No clear notes were detected. Try a clip with one singer and little background music.');
                     return;
                 }
-                if (tuned === buffer) {
+                if (!tuned.moments.length) {
                     processStatus('The detected notes are already close to the selected key. No new clip was created.');
                     return;
                 }
-                output = tuned;
+                output = tuned.output;
                 suffix = ' — singing pitch (' + (firm ? 'Firm' : 'Natural') + ')';
+                const keySummary = pitchKey === 'chromatic'
+                    ? (tuned.detectedKey ? 'Likely key from the singing: ' + tuned.detectedKey + '.' : 'The singing did not suggest one clear key.') + ' Any key still tunes to the nearest available note.'
+                    : 'Tuned toward notes in ' + keyLabel + '.';
+                const moments = tuned.moments.map(({ time, shift }, i) => {
+                    const amount = Math.round(Math.abs(shift) * 100);
+                    return (i === 0 ? 'Biggest change, ' : '') + format(time) + ' · ' + (shift > 0 ? 'raised' : 'lowered') +
+                        ' the pitch by about ' + amount + '% of the distance between adjacent piano keys.';
+                });
+                summary = 'Singing Pitch · ' + (firm ? 'Firm' : 'Natural') + '\n' + keySummary +
+                    '\nAdjusted pitch across about ' + Math.max(0.1, Math.round(tuned.duration * 10) / 10) +
+                    ' seconds in total. The speed and length stayed the same.\n' + moments.join('\n');
                 break;
             }
             case 'music':
                 output = await makeMusic(buffer, style);
                 suffix = ' — ' + style + ' arrangement';
+                summary = 'Basic Audio Workshop · ' + style.charAt(0).toUpperCase() + style.slice(1) +
+                    ' arrangement\nMade a new instrumental track inspired by the pitch and rhythm of the source clip.';
                 break;
         }
-        await addClip(source.name + suffix, wav(output), output, owner, processStatus);
+        await addClip(source.name + suffix, wav(output, summary), output, owner, processStatus, summary);
     }
     catch {
         processStatus(task === 'voice'

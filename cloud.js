@@ -1,3 +1,4 @@
+import { wavSummary } from './audio.js';
 const projectUrl = 'https://jyudfuxmokmbvvaoaljo.supabase.co';
 const publishableKey = 'sb_publishable_q73eqGVaRvydFtBFsx9kGQ_yEnNxEj3';
 const bucket = 'studio-clips';
@@ -69,6 +70,7 @@ export async function deleteCloudClip(client, owner, id) {
 }
 export async function downloadClip(client, owner, row) {
     const blob = check(await client.storage.from(bucket).download(owner + '/' + row.id));
+    const summary = await wavSummary(blob);
     return {
         id: row.id,
         name: row.name,
@@ -78,5 +80,6 @@ export async function downloadClip(client, owner, row) {
         blob: row.mime_type ? blob.slice(0, blob.size, row.mime_type) : blob,
         owner,
         synced: true,
+        ...(summary ? { summary } : {}),
     };
 }

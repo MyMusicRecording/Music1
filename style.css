@@ -44,3 +44,7 @@ dialog::backdrop{background:#04141bb3}dialog .eyebrow{margin:0 0 5px}dialog .car
 
 .tools #vocal-tools-title+.tabs{margin-top:8px}.tools #pitch-panel select+label{margin-top:10px}
 #process-status:not(:empty){margin-top:10px;color:var(--accent);font-size:13px;line-height:1.4}
+.clip:has(.clip-note){flex-wrap:wrap}
+.clip-note{display:none;flex:0 0 100%;padding:8px 6px;border-top:1px solid var(--line);white-space:pre-line;overflow-wrap:anywhere;line-height:1.5}
+.clip-note-open .clip-note,.clip-select:focus-visible~.clip-note{display:block}
+@media(hover:hover){.clip-select:hover~.clip-note,.clip-note:hover{display:block}}

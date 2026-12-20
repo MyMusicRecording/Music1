@@ -1,4 +1,5 @@
 import type {SupabaseClient} from '@supabase/supabase-js';
+import {wavSummary} from './audio.js';
 
 export interface Clip {
   id: string;
@@ -9,6 +10,7 @@ export interface Clip {
   peaks: number[];
   owner?: string | null;
   synced?: boolean;
+  summary?: string;
 }
 
 type RemoteClip = {
@@ -90,6 +92,7 @@ export async function deleteCloudClip(client: SupabaseClient, owner: string, id:
 
 export async function downloadClip(client: SupabaseClient, owner: string, row: RemoteClip): Promise<Clip> {
   const blob = check(await client.storage.from(bucket).download(owner + '/' + row.id));
+  const summary = await wavSummary(blob);
   return {
     id: row.id,
     name: row.name,
@@ -99,5 +102,6 @@ export async function downloadClip(client: SupabaseClient, owner: string, row: R
     blob: row.mime_type ? blob.slice(0, blob.size, row.mime_type) : blob,
     owner,
     synced: true,
+    ...(summary ? {summary} : {}),
   };
 }
