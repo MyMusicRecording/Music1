@@ -20,7 +20,7 @@ let busy = false;
 let editingClip = false;
 const processing = {
     enhance: { button: 'Enhance clip', status: 'Enhancing audio…' },
-    voice: { button: 'Clean up voice', status: 'Loading AI voice cleanup…' },
+    voice: { button: 'Reduce noise', status: 'Loading noise reduction…' },
     pitch: { button: 'Tune singing', status: 'Loading singing pitch tools…' },
     music: { button: 'Generate music', status: 'Composing music…' },
 };
@@ -429,8 +429,8 @@ $('process').onclick = async () => {
                 break;
             case 'voice': {
                 const { cleanVoice } = await import('./voice.js');
-                output = await cleanVoice(buffer, strong ? 1 : 0.75, percent => status('Cleaning up voice… ' + percent + '%'));
-                suffix = ' — AI voice cleanup (' + (strong ? 'Strong' : 'Balanced') + ')';
+                output = await cleanVoice(buffer, strong ? 1 : 0.75, percent => status('Reducing noise… ' + percent + '%'));
+                suffix = ' — noise reduction (' + (strong ? 'Strong' : 'Balanced') + ')';
                 break;
             }
             case 'pitch': {
@@ -455,7 +455,7 @@ $('process').onclick = async () => {
     }
     catch {
         status(task === 'voice'
-            ? 'AI voice cleanup failed. Check your connection for the model download, or try a shorter clip.'
+            ? 'Noise reduction failed. Check your connection for the model download, or try a shorter clip.'
             : task === 'pitch'
                 ? 'Singing pitch correction failed. Check your connection, or try a shorter clip in a current browser.'
                 : 'Processing failed. Try a shorter WAV or MP3 clip.');

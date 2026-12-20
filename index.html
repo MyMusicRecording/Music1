@@ -5,11 +5,11 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#0c2a33">
   <title>Sound Notes Studio</title>
-  <link rel="stylesheet" href="./style.css?v=1.0.4">
+  <link rel="stylesheet" href="./style.css?v=1.0.5">
   <script type="importmap">
     {"imports":{"./audio.js":"./audio.js?v=20261221-2","./cloud.js":"./cloud.js?v=1.0.3","./voice.js":"./voice.js?v=1.0.4","./pitch.js":"./pitch.js?v=1.0.4"}}
   </script>
-  <script type="module" src="./app.js?v=1.0.4"></script>
+  <script type="module" src="./app.js?v=1.0.5"></script>
 </head>
 <body class="auth-required">
   <header class="top"><div class="wrap nav">
@@ -31,15 +31,15 @@
       <section class="card tools" aria-labelledby="tools-title">
         <div class="card-head"><h2 id="tools-title">Basic Audio Workshop</h2><span class="spark" aria-hidden="true">✦</span></div>
         <div class="tabs" role="group" aria-labelledby="tools-title"><button id="enhance-tab" aria-pressed="true">Enhance</button><button id="music-tab" aria-pressed="false">Make music</button></div>
-        <h3 id="vocal-tools-title">Vocal tools</h3>
-        <div class="tabs" role="group" aria-labelledby="vocal-tools-title"><button id="voice-tab" aria-pressed="false">AI Voice</button><button id="pitch-tab" aria-pressed="false">Singing Pitch</button></div>
+        <h2 id="vocal-tools-title">Vocal tools</h2>
+        <div class="tabs" role="group" aria-labelledby="vocal-tools-title"><button id="voice-tab" aria-pressed="false">Noise Reduction</button><button id="pitch-tab" aria-pressed="false">Singing Pitch</button></div>
         <div id="enhance-panel">
           <label for="amount">Enhancement strength <output id="percent" for="amount">60%</output></label>
           <input id="amount" type="range" min="0" max="100" value="60">
           <p class="hint">Adaptive noise reduction and leveling. Blend the result with your original.</p>
         </div>
         <div id="voice-panel" hidden>
-          <label for="voice-strength">Noise reduction</label>
+          <label for="voice-strength">Strength</label>
           <select id="voice-strength"><option value="balanced">Balanced</option><option value="strong">Strong</option></select>
           <p class="hint">Reduce background noise in spoken recordings. The model downloads on first use and runs on this device.</p>
         </div>
@@ -84,7 +84,7 @@
     </div>
     <p id="account-status" role="status"></p>
   </dialog>
-  <footer class="wrap"><span>Sound Notes Studio · Version <span id="app-version">1.0.4</span></span><span>Private clip sync</span></footer>
+  <footer class="wrap"><span>Sound Notes Studio · Version <span id="app-version">1.0.5</span></span><span>Private clip sync</span></footer>
 </body>
 </html>
 

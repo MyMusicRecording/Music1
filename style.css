@@ -42,4 +42,4 @@ dialog::backdrop{background:#04141bb3}dialog .eyebrow{margin:0 0 5px}dialog .car
 
 #import.drag{outline:3px solid var(--accent)}
 
-.tools h3{margin:0;font-size:15px}.tools h3+.tabs{margin-top:8px}.tools #pitch-panel select+label{margin-top:10px}
+.tools #vocal-tools-title+.tabs{margin-top:8px}.tools #pitch-panel select+label{margin-top:10px}
