@@ -184,22 +184,29 @@ async function importFile(file) {
         controls();
     }
 }
-$('import').onclick = () => $('file').click();
+const importButton = $('import');
+importButton.onclick = () => $('file').click();
 $('file').onchange = () => {
     importFile($('file').files?.[0]);
     $('file').value = '';
 };
-const drop = $('drop');
-drop.ondragover = event => {
-    event.preventDefault();
-    drop.classList.toggle('drag', !busy && !recorder);
-};
-drop.ondragleave = () => drop.classList.remove('drag');
-drop.ondrop = event => {
-    event.preventDefault();
-    drop.classList.remove('drag');
-    importFile(event.dataTransfer?.files[0]);
-};
+for (const target of [$('drop'), importButton]) {
+    target.ondragover = event => {
+        const transfer = event.dataTransfer;
+        if (!transfer?.types.includes('Files'))
+            return;
+        event.preventDefault();
+        const canImport = !busy && !recorder;
+        target.classList.toggle('drag', canImport);
+        transfer.dropEffect = canImport ? 'copy' : 'none';
+    };
+    target.ondragleave = () => target.classList.remove('drag');
+    target.ondrop = event => {
+        event.preventDefault();
+        target.classList.remove('drag');
+        importFile(event.dataTransfer?.files[0]);
+    };
+}
 let analysisSource;
 function cleanupRecording() {
     liveStream?.getTracks().forEach(track => track.stop());

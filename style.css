@@ -39,3 +39,5 @@ dialog::backdrop{background:#04141bb3}dialog .eyebrow{margin:0 0 5px}dialog .car
 .auth-required #account-dialog .eyebrow{display:none}
 #auth-form input:not([type=range]){background:var(--inset);color:var(--ink)}
 .auth-required footer{margin-top:38px}
+
+#import.drag{outline:3px solid var(--accent)}
