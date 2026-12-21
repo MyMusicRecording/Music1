@@ -5,11 +5,11 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#0c2a33">
   <title>Sound Notes Studio</title>
-  <link rel="stylesheet" href="./style.css?v=1.0.8">
+  <link rel="stylesheet" href="./style.css?v=1.0.9">
   <script type="importmap">
-    {"imports":{"./audio.js":"./audio.js?v=1.0.8","./cloud.js":"./cloud.js?v=1.0.8","./voice.js":"./voice.js?v=1.0.4","./pitch.js":"./pitch.js?v=1.0.8"}}
+    {"imports":{"./audio.js":"./audio.js?v=1.0.8","./cloud.js":"./cloud.js?v=1.0.8","./voice.js":"./voice.js?v=1.0.4","./pitch.js":"./pitch.js?v=1.0.8","./stems.js":"./stems.js?v=1.0.9"}}
   </script>
-  <script type="module" src="./app.js?v=1.0.8"></script>
+  <script type="module" src="./app.js?v=1.0.9"></script>
 </head>
 <body class="auth-required">
   <header class="top"><div class="wrap nav">
@@ -59,6 +59,18 @@
         <p id="process-status" role="status"></p>
       </section>
     </div>
+    <section class="card stem-mixer" aria-labelledby="stem-title">
+      <h2 id="stem-title">Vocals and backing</h2>
+      <button id="split-stems" class="outline" disabled>Separate vocals and backing</button>
+      <div id="stem-tracks" hidden>
+        <p id="stem-source"></p>
+        <div class="stem-track"><button id="select-vocals" class="outline">Select vocals</button><label for="vocal-level">Vocal volume</label><input id="vocal-level" type="range" min="0" max="100" value="100"><output id="vocal-value" for="vocal-level">100%</output></div>
+        <div class="stem-track"><button id="select-backing" class="outline">Select backing</button><label for="backing-level">Backing volume</label><input id="backing-level" type="range" min="0" max="100" value="100"><output id="backing-value" for="backing-level">100%</output></div>
+        <div class="stem-actions"><button id="preview-mix" class="outline">Preview mix</button><button id="save-mix" class="outline">Save mix</button></div>
+        <audio id="mix-player" controls hidden aria-label="Mix preview"></audio>
+      </div>
+      <p id="stem-status" role="status"></p>
+    </section>
     <section class="library" aria-labelledby="library-title">
       <div class="history-head"><div><h2 id="library-title">Session log</h2><p>Original takes and processed versions, newest first.</p></div><span id="count">0 clips</span></div>
       <div id="clips"><p class="empty">Record or import audio to start your session.</p></div>
@@ -85,7 +97,7 @@
     </div>
     <p id="account-status" role="status"></p>
   </dialog>
-  <footer class="wrap"><span>Sound Notes Studio · Version <span id="app-version">1.0.8</span></span><span>Private clip sync</span></footer>
+  <footer class="wrap"><span>Sound Notes Studio · Version <span id="app-version">1.0.9</span></span><span>Private clip sync</span></footer>
 </body>
 </html>
 

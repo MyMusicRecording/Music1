@@ -9,6 +9,8 @@ const routes = new Map<string, [file: string, mime: string]>([
   ['/cloud.js', ['cloud.js', 'text/javascript']],
   ['/voice.js', ['voice.js', 'text/javascript']],
   ['/pitch.js', ['pitch.js', 'text/javascript']],
+  ['/stems.js', ['stems.js', 'text/javascript']],
+  ['/stems-worker.js', ['stems-worker.js', 'text/javascript']],
   ['/signalsmith-offline.mjs', ['signalsmith-offline.mjs', 'text/javascript']],
 ]);
 const port = Number(process.env['PORT'] ?? 4173);

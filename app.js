@@ -1,5 +1,6 @@
 import { enhance, makeMusic, wav, wavSummary } from './audio.js';
 import { connectCloud, uploadClip, remoteClips, downloadClip, renameCloudClip, deleteCloudClip, uploadLimit } from './cloud.js';
+import { mixStems, separateStems } from './stems.js';
 function $(id) {
     const element = document.getElementById(id);
     if (!element)
@@ -48,6 +49,19 @@ const format = (seconds) => {
 };
 const status = (message) => { $('status').textContent = message; };
 const processStatus = (message) => { $('process-status').textContent = message; };
+const stemStatus = (message) => { $('stem-status').textContent = message; };
+let stemMix;
+let mixUrl;
+function clearMixPreview() {
+    const preview = $('mix-player');
+    preview.pause();
+    preview.hidden = true;
+    preview.removeAttribute('src');
+    preview.load();
+    if (mixUrl)
+        URL.revokeObjectURL(mixUrl);
+    mixUrl = undefined;
+}
 function controls() {
     $('record').disabled = busy;
     $('import').disabled = busy || !!recorder;
@@ -55,6 +69,12 @@ function controls() {
     $('seek').disabled = $('play').disabled;
     $('download').disabled = $('play').disabled;
     $('process').disabled = $('play').disabled;
+    $('split-stems').disabled = $('play').disabled;
+    const canMix = !!stemMix && clips.includes(stemMix.vocals) && clips.includes(stemMix.backing);
+    $('stem-tracks').hidden = !canMix;
+    for (const id of ['select-vocals', 'select-backing', 'preview-mix', 'save-mix']) {
+        $(id).disabled = !canMix || busy || !!recorder;
+    }
 }
 function renderClips() {
     const visible = clips.filter(clip => !clip.owner || clip.owner === accountUser?.id);
@@ -231,6 +251,7 @@ async function addClip(name, blob, buffer, owner = accountUser?.id ?? null, repo
     catch {
         report('Browser storage is unavailable. Download this clip before closing the studio.');
     }
+    return clip;
 }
 function updateTime() {
     $('clock').textContent = format(player.currentTime) + ' / ' + format(selected?.duration);
@@ -488,7 +509,15 @@ $('process').onclick = async () => {
                     ' arrangement\nMade a new instrumental track inspired by the pitch and rhythm of the source clip.';
                 break;
         }
-        await addClip(source.name + suffix, wav(output, summary), output, owner, processStatus, summary);
+        const processed = await addClip(source.name + suffix, wav(output, summary), output, owner, processStatus, summary);
+        if (stemMix && task !== 'music') {
+            const track = stemMix.vocals === source ? 'vocals' : stemMix.backing === source ? 'backing' : undefined;
+            if (track) {
+                stemMix[track] = processed;
+                clearMixPreview();
+                stemStatus('The mix now uses the edited ' + track + '. The earlier version is in the session log.');
+            }
+        }
     }
     catch {
         processStatus(task === 'voice'
@@ -502,6 +531,103 @@ $('process').onclick = async () => {
         controls();
     }
 };
+$('split-stems').onclick = async () => {
+    const source = selected;
+    if (!source || busy || recorder)
+        return;
+    const owner = accountUser?.id ?? null;
+    busy = true;
+    player.pause();
+    clearMixPreview();
+    controls();
+    stemStatus('Reading the selected clip…');
+    try {
+        const { vocals, backing } = await separateStems(await decode(source.blob), stemStatus);
+        if (owner !== (accountUser?.id ?? null))
+            return;
+        const vocalNote = 'Stem separation · Vocals\nIsolated the singing from the original mix.';
+        const backingNote = 'Stem separation · Backing\nRemoved the estimated vocals from the original mix.';
+        const backingClip = await addClip(source.name + ' — backing', wav(backing, backingNote), backing, owner, status, backingNote);
+        if (owner !== (accountUser?.id ?? null))
+            return;
+        const vocalClip = await addClip(source.name + ' — vocals', wav(vocals, vocalNote), vocals, owner, status, vocalNote);
+        if (owner !== (accountUser?.id ?? null))
+            return;
+        stemMix = { name: source.name, vocals: vocalClip, backing: backingClip };
+        $('stem-source').textContent = source.name;
+        for (const track of ['vocal', 'backing']) {
+            $(`${track}-level`).value = '100';
+            $(track + '-value').textContent = '100%';
+        }
+        stemStatus('Vocals and backing are ready. Select either track to play or edit it.');
+    }
+    catch (error) {
+        console.error('Stem separation failed:', error);
+        stemStatus(error instanceof Error ? error.message : 'Could not separate this clip.');
+    }
+    finally {
+        busy = false;
+        controls();
+    }
+};
+for (const track of ['vocals', 'backing']) {
+    $('select-' + track).onclick = () => {
+        if (stemMix) {
+            $('mix-player').pause();
+            select(stemMix[track]);
+            stemStatus('Selected ' + track + '. Use Play or choose a tool above.');
+        }
+    };
+}
+for (const track of ['vocal', 'backing']) {
+    $(`${track}-level`).oninput = () => {
+        $(track + '-value').textContent = $(`${track}-level`).value + '%';
+        clearMixPreview();
+    };
+}
+for (const action of ['preview', 'save']) {
+    $(action + '-mix').onclick = async () => {
+        const current = stemMix;
+        if (!current || busy || recorder)
+            return;
+        const owner = accountUser?.id ?? null;
+        const vocalLevel = Number($('vocal-level').value);
+        const backingLevel = Number($('backing-level').value);
+        busy = true;
+        player.pause();
+        clearMixPreview();
+        controls();
+        stemStatus('Mixing vocals and backing…');
+        try {
+            const [vocals, backing] = await Promise.all([decode(current.vocals.blob), decode(current.backing.blob)]);
+            const mix = await mixStems(vocals, backing, vocalLevel / 100, backingLevel / 100);
+            if (owner !== (accountUser?.id ?? null))
+                return;
+            const summary = 'Vocals and backing mix\nVocal volume ' + vocalLevel + '%. Backing volume ' + backingLevel + '%.';
+            const blob = wav(mix, summary);
+            if (action === 'save') {
+                await addClip(current.name + ' — remix', blob, mix, owner, stemStatus, summary);
+            }
+            else {
+                mixUrl = URL.createObjectURL(blob);
+                const preview = $('mix-player');
+                preview.src = mixUrl;
+                preview.hidden = false;
+                stemStatus('Mix preview ready.');
+            }
+        }
+        catch (error) {
+            console.error('Stem mixing failed:', error);
+            stemStatus('Could not mix these tracks. Try again.');
+        }
+        finally {
+            busy = false;
+            controls();
+        }
+    };
+}
+$('mix-player').onplay = () => player.pause();
+player.addEventListener('play', () => $('mix-player').pause());
 const canvas = $('wave');
 const drawingContext = canvas.getContext('2d');
 if (!drawingContext)
@@ -595,6 +721,11 @@ function authView(mode = authMode) {
     $('sync-local').disabled = !clips.some(clip => !clip.owner) || !!syncing;
 }
 function setAccount(user) {
+    if (user?.id !== accountUser?.id) {
+        stemMix = undefined;
+        clearMixPreview();
+        stemStatus('');
+    }
     accountUser = user;
     if (selected?.owner && selected.owner !== user?.id)
         clearSelection();

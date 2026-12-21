@@ -48,3 +48,9 @@ dialog::backdrop{background:#04141bb3}dialog .eyebrow{margin:0 0 5px}dialog .car
 .clip-note{display:none;flex:0 0 100%;padding:8px 6px;border-top:1px solid var(--line);white-space:pre-line;overflow-wrap:anywhere;line-height:1.5}
 .clip-note-open .clip-note,.clip-select:focus-visible~.clip-note{display:block}
 @media(hover:hover){.clip-select:hover~.clip-note,.clip-note:hover{display:block}}
+.stem-mixer{margin-top:20px}.stem-mixer h2{margin-bottom:10px}.stem-mixer #stem-source{margin:10px 0;overflow-wrap:anywhere;color:var(--muted)}
+.stem-track{display:grid;grid-template-columns:minmax(115px,max-content) minmax(85px,max-content) minmax(65px,1fr) 4em;align-items:center;gap:8px;margin-top:8px}
+.stem-track input[type=range]{margin:0}.stem-track output{text-align:center}.stem-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.stem-mixer audio{width:100%;margin-top:10px}
+#stem-status:not(:empty){margin-top:10px;color:var(--accent);font-size:13px;line-height:1.4}
+@media(max-width:560px){.stem-track{grid-template-columns:minmax(85px,max-content) minmax(65px,1fr) 4em}.stem-track button{grid-column:1/-1;justify-self:start}}
