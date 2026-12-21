@@ -54,3 +54,19 @@ dialog::backdrop{background:#04141bb3}dialog .eyebrow{margin:0 0 5px}dialog .car
 .stem-mixer audio{width:100%;margin-top:10px}
 #stem-status:not(:empty){margin-top:10px;color:var(--accent);font-size:13px;line-height:1.4}
 @media(max-width:560px){.stem-track{grid-template-columns:minmax(85px,max-content) minmax(65px,1fr) 4em}.stem-track button{grid-column:1/-1;justify-self:start}}
+.intro>p:not(.eyebrow){color:var(--muted);line-height:1.55}
+.studio-nav{display:flex;flex-wrap:wrap;gap:8px;margin-top:18px}
+.studio-nav a{padding:8px 12px;border:1px solid var(--line);border-radius:8px;color:var(--accent);background:var(--inset);font-size:13px;text-decoration:none}
+.studio-nav a:hover{background:var(--surface)}
+#studio-workspace section[id]{scroll-margin-top:16px}
+#stem-download-notice{margin-bottom:12px;color:var(--muted);font-size:13px;line-height:1.5}
+#stem-download-notice strong{color:var(--ink)}
+footer.wrap{display:block}
+.footer-meta{display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px 16px}
+.studio-credits{margin-top:12px}
+.studio-credits summary{width:fit-content;padding-block:5px;color:var(--accent);cursor:pointer}
+.studio-credits summary:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+.credits-content{max-width:72ch;padding-block:8px;line-height:1.6}
+.credits-content ul{padding-inline-start:20px}
+.credits-content li+li{margin-top:5px}
+.credits-content a{color:var(--accent)}

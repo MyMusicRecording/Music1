@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#0c2a33">
   <title>Sound Notes Studio</title>
-  <link rel="stylesheet" href="./style.css?v=1.0.9">
+  <link rel="stylesheet" href="./style.css?v=1.0.10">
   <script type="importmap">
     {"imports":{"./audio.js":"./audio.js?v=1.0.8","./cloud.js":"./cloud.js?v=1.0.8","./voice.js":"./voice.js?v=1.0.4","./pitch.js":"./pitch.js?v=1.0.8","./stems.js":"./stems.js?v=1.0.9"}}
   </script>
@@ -17,9 +17,17 @@
     <div class="nav-actions"><span id="cloud-label" class="local"><span aria-hidden="true"></span> Local studio</span><button class="outline" id="account">Sign in</button></div>
   </div></header>
   <main class="wrap" id="studio-workspace" hidden>
-    <header class="intro"><p class="eyebrow">THE RECORDING WORKSPACE</p><h1>Sound Notes Studio</h1><p>Record an idea, bring a clip into focus, or turn it into music.</p></header>
+    <header class="intro">
+      <p class="eyebrow">THE RECORDING WORKSPACE</p><h1>Sound Notes Studio</h1><p>Record an idea, bring a clip into focus, or turn it into music.</p>
+      <nav class="studio-nav" aria-label="Studio sections">
+        <a href="#recording-desk">Recording desk</a>
+        <a href="#audio-workshop">Audio tools</a>
+        <a href="#stem-mixer">Vocals and backing</a>
+        <a href="#session-log">Session log</a>
+      </nav>
+    </header>
     <div class="grid">
-      <section class="card studio" aria-labelledby="studio-title">
+      <section class="card studio" id="recording-desk" aria-labelledby="studio-title">
         <div class="card-head"><div><h2 id="studio-title">Recording desk</h2><p>Capture a take or open an audio file.</p></div><button id="import" class="outline">↑ &nbsp; Import audio</button><input id="file" type="file" accept="audio/*,video/mp4,.wav,.mp3,.m4a,.mp4,.ogg,.flac,.webm" hidden></div>
         <div class="wave-panel" id="drop">
           <div class="wave-meta"><span id="take-name">No clip selected</span><span id="clock">00:00 / 00:00</span></div>
@@ -28,7 +36,7 @@
         </div>
         <div class="transport"><button id="play" class="outline play" aria-label="Play clip" disabled>Play</button><button id="record" class="record"><span aria-hidden="true"></span><b>Start recording</b></button><button id="download" class="outline save" disabled>↓ &nbsp; WAV</button></div>
       </section>
-      <section class="card tools" aria-labelledby="tools-title">
+      <section class="card tools" id="audio-workshop" aria-labelledby="tools-title">
         <div class="card-head"><h2 id="tools-title">Basic Audio Workshop</h2><span class="spark" aria-hidden="true">✦</span></div>
         <div class="tabs" role="group" aria-labelledby="tools-title"><button id="enhance-tab" aria-pressed="true">Enhance</button><button id="music-tab" aria-pressed="false">Make music</button></div>
         <h2 id="vocal-tools-title">Vocal tools</h2>
@@ -59,9 +67,10 @@
         <p id="process-status" role="status"></p>
       </section>
     </div>
-    <section class="card stem-mixer" aria-labelledby="stem-title">
+    <section class="card stem-mixer" id="stem-mixer" aria-labelledby="stem-title">
       <h2 id="stem-title">Vocals and backing</h2>
-      <button id="split-stems" class="outline" disabled>Separate vocals and backing</button>
+      <p id="stem-download-notice">The first run downloads a model of about <strong>172 MB</strong>. Separation runs in your browser.</p>
+      <button id="split-stems" class="outline" aria-describedby="stem-download-notice" disabled>Separate vocals and backing</button>
       <div id="stem-tracks" hidden>
         <p id="stem-source"></p>
         <div class="stem-track"><button id="select-vocals" class="outline">Select vocals</button><label for="vocal-level">Vocal volume</label><input id="vocal-level" type="range" min="0" max="100" value="100"><output id="vocal-value" for="vocal-level">100%</output></div>
@@ -71,7 +80,7 @@
       </div>
       <p id="stem-status" role="status"></p>
     </section>
-    <section class="library" aria-labelledby="library-title">
+    <section class="library" id="session-log" aria-labelledby="library-title">
       <div class="history-head"><div><h2 id="library-title">Session log</h2><p>Original takes and processed versions, newest first.</p></div><span id="count">0 clips</span></div>
       <div id="clips"><p class="empty">Record or import audio to start your session.</p></div>
     </section>
@@ -97,7 +106,25 @@
     </div>
     <p id="account-status" role="status"></p>
   </dialog>
-  <footer class="wrap"><span>Sound Notes Studio · Version <span id="app-version">1.0.9</span></span><span>Private clip sync</span></footer>
+  <footer class="wrap">
+    <div class="footer-meta">
+      <p>© 2026 Sound Notes Studio · Version <span id="app-version">1.0.10</span></p>
+      <p>Private clip sync</p>
+    </div>
+    <details class="studio-credits">
+      <summary>Acknowledgements and audio rights</summary>
+      <div class="credits-content">
+        <p>The copyright notice covers the studio. Rights to recordings, compositions, and other material in a clip stay with their respective rights holders.</p>
+        <ul>
+          <li><strong>Noise reduction</strong> uses <a href="https://github.com/xiph/rnnoise" target="_blank" rel="noopener">Xiph.Org’s RNNoise</a> through <a href="https://github.com/shiguredo/rnnoise-wasm" target="_blank" rel="noopener">Shiguredo’s browser port</a>.</li>
+          <li><strong>Singing pitch</strong> uses <a href="https://github.com/ianprime0509/pitchy" target="_blank" rel="noopener">Pitchy</a> for note detection and <a href="https://github.com/Signalsmith-Audio/signalsmith-stretch" target="_blank" rel="noopener">Signalsmith Stretch</a> for pitch shifting.</li>
+          <li><strong>Vocals and backing</strong> uses <a href="https://github.com/facebookresearch/demucs" target="_blank" rel="noopener">HTDemucs</a>, the <a href="https://github.com/timcsy/demucs-web" target="_blank" rel="noopener">Demucs Web port</a>, and <a href="https://onnxruntime.ai/docs/get-started/with-javascript/web.html" target="_blank" rel="noopener">ONNX Runtime Web</a>.</li>
+          <li><strong>Sign-in and clip sync</strong> use <a href="https://supabase.com/" target="_blank" rel="noopener">Supabase</a>.</li>
+        </ul>
+        <p>Studio navigation and credits were inspired by <a href="https://ai-image-generate.github.io/Annie/" target="_blank" rel="noopener">Annie</a> and <a href="https://bible-songs.github.io/Bible-Songs1/" target="_blank" rel="noopener">Bible Songs</a>.</p>
+      </div>
+    </details>
+  </footer>
 </body>
 </html>
 
